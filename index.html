@@ -50,9 +50,44 @@
     <div id="toast-container" class="fixed top-5 left-1/2 transform -translate-x-1/2 z-50 flex flex-col gap-2 w-11/12 max-w-md pointer-events-none"></div>
 
     <!-- 連線狀態列 -->
-    <div id="connection-status" class="fixed bottom-2 right-3 z-40 text-xs px-3 py-1 rounded-full bg-slate-800/80 text-slate-400 border border-slate-700 flex items-center gap-2">
+    <div id="connection-status" class="fixed bottom-2 right-3 z-40 text-xs px-3 py-1 rounded-full bg-slate-800/90 text-slate-300 border border-slate-700 flex items-center gap-2 shadow-lg">
         <span id="status-dot" class="w-2 h-2 rounded-full bg-yellow-500 animate-pulse"></span>
-        <span id="status-text">連線初始化中...</span>
+        <span id="status-text">Realtime DB 初始化中...</span>
+        <button id="btn-open-fb-config" class="ml-1 px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-bold transition">
+            ⚙️ DB設定
+        </button>
+    </div>
+
+    <!-- Firebase Realtime Database 設定彈窗 -->
+    <div id="fb-config-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-lg w-full p-6 shadow-2xl">
+            <div class="flex justify-between items-center mb-3">
+                <h3 class="text-xl font-black text-amber-400 flex items-center gap-2">
+                    🔥 Firebase Realtime Database 設定
+                </h3>
+                <button id="btn-close-fb-config" class="text-slate-400 hover:text-white text-xl font-bold px-2">✕</button>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed mb-3">
+                請貼上您在 Firebase Console 建立專案後取得的 <code class="text-amber-300 bg-slate-950 px-1 py-0.5 rounded">firebaseConfig</code> 物件（需包含 <code class="text-emerald-400">databaseURL</code>），儲存後所有掃描 QR Code 的手機即可透過 Realtime Database 即時同步分數！
+            </p>
+            <textarea id="fb-config-input" rows="7" class="w-full bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-xl p-3 text-xs font-mono text-emerald-300 outline-none mb-3" placeholder='{
+  "apiKey": "AIzaSy...",
+  "authDomain": "your-project.firebaseapp.com",
+  "databaseURL": "https://your-project-default-rtdb.asia-southeast1.firebasedatabase.app",
+  "projectId": "your-project",
+  "appId": "1:123456:web:abcdef"
+}'></textarea>
+            <div class="flex justify-between items-center gap-2">
+                <button id="btn-clear-fb-config" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold">
+                    恢復預設環境
+                </button>
+                <div class="flex gap-2">
+                    <button id="btn-save-fb-config" class="px-5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 text-xs font-black shadow-lg">
+                        套用並連線 Realtime DB
+                    </button>
+                </div>
+            </div>
+        </div>
     </div>
 
     <!-- ========================================== -->
@@ -294,11 +329,11 @@
         </div>
     </div>
 
-    <!-- Firebase SDK 與遊戲核心邏輯 -->
+    <!-- Firebase Realtime Database SDK 與遊戲核心邏輯 -->
     <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { initializeApp, getApps, deleteApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, setDoc, getDoc, updateDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getDatabase, ref, set, update, onValue, off, onDisconnect } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
 
         // ==========================================
         // 1. 系統設定與常數定義 (第一組到第六組)
@@ -369,14 +404,26 @@
         };
 
         // 狀態變數
-        let app, db, auth, currentUser;
-        let isOfflineDemoMode = false; // 若無 Firebase 環境時的單機展示備援
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'shake-battle-default';
+        let app, rtdb, auth, currentUser;
+        let isOfflineDemoMode = false; // 若無 Realtime DB 設定時的單機展示備援
+        let customFirebaseConfig = null; // 記憶體暫存使用者貼上的 Firebase 設定
+        let activeRoomRef = null;
+        let activePlayersRef = null;
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'shake-battle-rtdb';
         
-        // 解析網址參數 (?room=XXXX&role=player)
+        // 解析網址參數 (?room=XXXX&role=player&cfg=...)
         const urlParams = new URLSearchParams(window.location.search);
         let roomId = urlParams.get('room') || Math.random().toString(36).substring(2, 6).toUpperCase();
         let currentRole = urlParams.get('role') === 'player' ? 'player' : 'host';
+
+        // 若網址中有帶入 base64 編碼的精簡 config 參數，自動解碼套用 (方便 QR Code 一次帶入連線設定)
+        if (urlParams.get('cfg')) {
+            try {
+                customFirebaseConfig = JSON.parse(atob(urlParams.get('cfg')));
+            } catch (e) {
+                console.warn('網址 cfg 參數解析失敗:', e);
+            }
+        }
 
         // 遊戲同步資料
         let gameState = {
@@ -468,50 +515,121 @@
             statusText.textContent = text;
         }
 
+        // 彈窗開啟/關閉與 Firebase Realtime Database 設定解析
+        function initFirebaseConfigModal() {
+            const modal = document.getElementById('fb-config-modal');
+            const input = document.getElementById('fb-config-input');
+            
+            document.getElementById('btn-open-fb-config').onclick = () => {
+                if (customFirebaseConfig) {
+                    input.value = JSON.stringify(customFirebaseConfig, null, 2);
+                }
+                modal.classList.remove('hidden');
+            };
+            document.getElementById('btn-close-fb-config').onclick = () => {
+                modal.classList.add('hidden');
+            };
+            document.getElementById('btn-clear-fb-config').onclick = async () => {
+                customFirebaseConfig = null;
+                input.value = '';
+                modal.classList.add('hidden');
+                await initBackend();
+                updateQRCodeDisplay();
+                showToast('已切換回預設環境設定', 'info');
+            };
+            document.getElementById('btn-save-fb-config').onclick = async () => {
+                const rawText = input.value.trim();
+                if (!rawText) {
+                    showToast('⚠️ 請貼上 Firebase 設定內容', 'warning');
+                    return;
+                }
+                try {
+                    // 支援貼上純 JSON 或帶有 const firebaseConfig = { ... }; 的 JS 程式碼片段
+                    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+                    if (!jsonMatch) throw new Error('找不到有效的設定物件');
+                    // 將未加雙引號的 JS key 轉換為標準 JSON key
+                    const normalizedJson = jsonMatch[0]
+                        .replace(/(['"])?([a-zA-Z0-9_]+)(['"])?\s*:/g, '"$2":')
+                        .replace(/'/g, '"')
+                        .replace(/,\s*}/g, '}');
+                    const parsed = JSON.parse(normalizedJson);
+                    if (!parsed.databaseURL) {
+                        throw new Error('設定中缺少 databaseURL (Realtime Database 網址)');
+                    }
+                    customFirebaseConfig = parsed;
+                    modal.classList.add('hidden');
+                    await initBackend();
+                    updateQRCodeDisplay();
+                    showToast('🔥 已成功連線至您的 Firebase Realtime Database！', 'success');
+                } catch (e) {
+                    showToast(`❌ 設定格式錯誤：${e.message}`, 'error');
+                }
+            };
+        }
+
         // ==========================================
-        // 4. 初始化 Firebase 與即時資料庫監聽
+        // 4. 初始化 Firebase Realtime Database 與即時監聽
         // ==========================================
         async function initBackend() {
             try {
-                if (typeof __firebase_config === 'undefined' || !__firebase_config) {
-                    throw new Error("無雲端設定，切換為單機展示模式");
+                // 解除舊的監聽器與實體
+                if (activeRoomRef) off(activeRoomRef);
+                if (activePlayersRef) off(activePlayersRef);
+                for (const existingApp of getApps()) {
+                    await deleteApp(existingApp).catch(() => {});
                 }
-                const firebaseConfig = JSON.parse(__firebase_config);
+
+                let firebaseConfig = customFirebaseConfig;
+                if (!firebaseConfig && typeof __firebase_config !== 'undefined' && __firebase_config) {
+                    firebaseConfig = JSON.parse(__firebase_config);
+                }
+
+                if (!firebaseConfig || !firebaseConfig.apiKey) {
+                    throw new Error("尚未設定 Realtime Database，目前為單機展示模式");
+                }
+
+                // 若環境提供的設定未明確帶入 databaseURL，則依 projectId 自動推導預設 Realtime DB 網址
+                if (!firebaseConfig.databaseURL && firebaseConfig.projectId) {
+                    firebaseConfig.databaseURL = `https://${firebaseConfig.projectId}-default-rtdb.firebaseio.com`;
+                }
+
                 app = initializeApp(firebaseConfig);
-                db = getFirestore(app);
+                rtdb = getDatabase(app);
                 auth = getAuth(app);
 
-                // 嚴格遵守規則：先驗證身份再進行任何資料庫操作
-                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                // 先驗證匿名或自訂 Token 身份
+                if (!customFirebaseConfig && typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
                     await signInWithCustomToken(auth, __initial_auth_token);
                 } else {
                     await signInAnonymously(auth);
                 }
                 currentUser = auth.currentUser;
-                myProfile.id = currentUser.uid;
-                
-                updateConnectionStatus(true, `已連線至雲端 (房號: ${roomId})`);
-                setupFirestoreListeners();
+                myProfile.id = currentUser ? currentUser.uid : ('rtdb_' + Math.random().toString(36).substring(2, 9));
+                isOfflineDemoMode = false;
+
+                updateConnectionStatus(true, `Realtime DB 已連線 (房號: ${roomId})`);
+                setupRealtimeDBListeners();
             } catch (err) {
-                console.warn("Firebase 初始化降級:", err);
+                console.warn("Realtime DB 初始化降級:", err);
                 isOfflineDemoMode = true;
                 myProfile.id = 'local_' + Math.random().toString(36).substring(2, 8);
-                updateConnectionStatus(false, `本機展示模式 (房號: ${roomId})`);
+                updateConnectionStatus(false, `單機展示模式 (點右側設定DB)`);
                 renderAll();
             }
         }
 
-        // 監聽房間狀態與所有參賽者資料 (遵守 Strict Paths 與無複合查詢規則)
-        function setupFirestoreListeners() {
-            if (!currentUser || isOfflineDemoMode) return;
+        // 監聽 Realtime Database 房間狀態與所有參賽者節點
+        function setupRealtimeDBListeners() {
+            if (isOfflineDemoMode || !rtdb) return;
 
-            const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_rooms_${roomId}`, 'state');
-            const playersColRef = collection(db, 'artifacts', appId, 'public', 'data', `shake_players_${roomId}`);
+            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+            activeRoomRef = ref(rtdb, `${basePath}/state`);
+            activePlayersRef = ref(rtdb, `${basePath}/players`);
 
-            // 1. 監聽遊戲狀態 (waiting / playing / finished)
-            onSnapshot(roomDocRef, (docSnap) => {
-                if (docSnap.exists()) {
-                    const data = docSnap.data();
+            // 1. 即時監聽遊戲狀態 (waiting / playing / finished)
+            onValue(activeRoomRef, (snapshot) => {
+                if (snapshot.exists()) {
+                    const data = snapshot.val();
                     const prevStatus = gameState.status;
                     gameState = {
                         status: data.status || 'waiting',
@@ -519,7 +637,6 @@
                         duration: data.duration || GAME_DURATION
                     };
 
-                    // 狀態切換時的音效與重置處理
                     if (prevStatus !== 'playing' && gameState.status === 'playing') {
                         playSound('start');
                         if (currentRole === 'player') {
@@ -534,22 +651,19 @@
                     }
                     renderAll();
                 } else if (currentRole === 'host') {
-                    // 主持人首次建立房間狀態
-                    setDoc(roomDocRef, gameState).catch(console.error);
+                    // 主持人首次建立房間狀態節點
+                    set(activeRoomRef, gameState).catch(console.error);
                 }
             }, (error) => {
-                console.error("房間狀態監聽錯誤:", error);
+                console.error("Realtime DB 房間監聽錯誤:", error);
+                updateConnectionStatus(false, `DB 權限或連線異常`);
             });
 
-            // 2. 監聽所有玩家列表與分數
-            onSnapshot(playersColRef, (snapshot) => {
-                const updatedPlayers = {};
-                snapshot.forEach((doc) => {
-                    updatedPlayers[doc.id] = doc.data();
-                });
-                playersMap = updatedPlayers;
+            // 2. 即時監聽所有玩家列表與分數 (毫秒級同步)
+            onValue(activePlayersRef, (snapshot) => {
+                playersMap = snapshot.exists() ? snapshot.val() : {};
 
-                // 若本地玩家在雲端被重置分數，同步更新本地顯示
+                // 若本地玩家在資料庫被重置分數，同步更新本地顯示
                 if (myProfile.joined && playersMap[myProfile.id]) {
                     if (gameState.status === 'waiting' && playersMap[myProfile.id].score === 0) {
                         myProfile.score = 0;
@@ -557,7 +671,7 @@
                 }
                 renderAll();
             }, (error) => {
-                console.error("玩家列表監聽錯誤:", error);
+                console.error("Realtime DB 玩家監聽錯誤:", error);
             });
         }
 
@@ -612,16 +726,21 @@
                         foreground: '#0f172a'
                     });
                     canvas.classList.remove('hidden');
-                    fallbackImg.classList.add('hidden');
+                    if (fallbackImg) fallbackImg.classList.add('hidden');
                 } else {
                     throw new Error('QRious 未載入');
                 }
             } catch (e) {
+                console.warn('QRious 繪製失敗，啟用備援圖片:', e);
                 canvas.classList.add('hidden');
-                fallbackImg.classList.remove('hidden');
-                fallbackImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=8&data=${encodeURIComponent(safeUrl)}`;
+                if (fallbackImg) {
+                    fallbackImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(safeUrl)}`;
+                    fallbackImg.classList.remove('hidden');
+                }
             }
         }
+
+        let updateQRCodeDisplay = () => {};
 
         function initHostView() {
             document.getElementById('display-room-id').textContent = roomId;
@@ -637,16 +756,29 @@
                 if (!raw.startsWith('http://') && !raw.startsWith('https://')) {
                     raw = 'https://' + raw;
                 }
-                return `${raw}?room=${roomId}&role=player`;
+                let joinUrl = `${raw}?room=${roomId}&role=player`;
+                // 若有自訂 Firebase Realtime DB 設定，將精簡設定編碼帶入網址讓手機掃碼即連
+                if (customFirebaseConfig) {
+                    const minimalCfg = {
+                        apiKey: customFirebaseConfig.apiKey,
+                        databaseURL: customFirebaseConfig.databaseURL,
+                        projectId: customFirebaseConfig.projectId,
+                        appId: customFirebaseConfig.appId
+                    };
+                    joinUrl += `&cfg=${encodeURIComponent(btoa(JSON.stringify(minimalCfg)))}`;
+                }
+                return joinUrl;
+            };
+
+            updateQRCodeDisplay = () => {
+                renderQRCode(buildJoinUrl());
             };
 
             // 首次生成供手機掃描的 QR Code
-            renderQRCode(buildJoinUrl());
+            updateQRCodeDisplay();
 
             // 當使用者手動貼上或修改網址時，即時重新生成對應的 QR Code
-            baseUrlInput.addEventListener('input', () => {
-                renderQRCode(buildJoinUrl());
-            });
+            baseUrlInput.addEventListener('input', updateQRCodeDisplay);
 
             // 複製連結按鈕 (使用相容 iframe 的 execCommand)
             document.getElementById('btn-copy-link').onclick = () => {
@@ -741,18 +873,20 @@
                 duration: GAME_DURATION
             };
 
+            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+
             // 歸零所有玩家分數
+            const scoreUpdates = {};
             for (const pid of Object.keys(playersMap)) {
                 playersMap[pid].score = 0;
-                if (!isOfflineDemoMode && currentUser) {
-                    const pRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_players_${roomId}`, pid);
-                    updateDoc(pRef, { score: 0 }).catch(console.error);
-                }
+                scoreUpdates[`${pid}/score`] = 0;
             }
 
-            if (!isOfflineDemoMode && currentUser) {
-                const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_rooms_${roomId}`, 'state');
-                await setDoc(roomDocRef, gameState);
+            if (!isOfflineDemoMode && rtdb) {
+                if (Object.keys(scoreUpdates).length > 0) {
+                    await update(ref(rtdb, `${basePath}/players`), scoreUpdates).catch(console.error);
+                }
+                await set(ref(rtdb, `${basePath}/state`), gameState);
             } else {
                 renderAll();
             }
@@ -764,22 +898,25 @@
             if (hostTimerInterval) clearInterval(hostTimerInterval);
             if (botInterval) clearInterval(botInterval);
 
-            // 機器人自動搖晃模擬
+            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+
+            // 機器人自動搖晃模擬 (批次更新 Realtime DB)
             botInterval = setInterval(() => {
                 if (gameState.status !== 'playing') return;
+                const botScoreUpdates = {};
                 for (const pid of Object.keys(playersMap)) {
                     const p = playersMap[pid];
                     if (p.isBot) {
-                        // 隨機增加 1~3 下
                         const inc = Math.floor(Math.random() * 3) + 1;
                         p.score = (p.score || 0) + inc;
-                        if (!isOfflineDemoMode && currentUser) {
-                            const pRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_players_${roomId}`, pid);
-                            updateDoc(pRef, { score: p.score }).catch(() => {});
-                        }
+                        botScoreUpdates[`${pid}/score`] = p.score;
                     }
                 }
-                if (isOfflineDemoMode) renderAll();
+                if (!isOfflineDemoMode && rtdb && Object.keys(botScoreUpdates).length > 0) {
+                    update(ref(rtdb, `${basePath}/players`), botScoreUpdates).catch(() => {});
+                } else if (isOfflineDemoMode) {
+                    renderAll();
+                }
             }, 350);
 
             // 倒數計時器更新
@@ -812,9 +949,8 @@
                     clearInterval(botInterval);
                     gameState.status = 'finished';
                     
-                    if (!isOfflineDemoMode && currentUser) {
-                        const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_rooms_${roomId}`, 'state');
-                        await setDoc(roomDocRef, gameState);
+                    if (!isOfflineDemoMode && rtdb) {
+                        await set(ref(rtdb, `${basePath}/state`), gameState);
                     } else {
                         playSound('finish');
                         renderAll();
@@ -835,17 +971,18 @@
                 duration: GAME_DURATION
             };
 
+            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+            const scoreUpdates = {};
             for (const pid of Object.keys(playersMap)) {
                 playersMap[pid].score = 0;
-                if (!isOfflineDemoMode && currentUser) {
-                    const pRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_players_${roomId}`, pid);
-                    updateDoc(pRef, { score: 0 }).catch(() => {});
-                }
+                scoreUpdates[`${pid}/score`] = 0;
             }
 
-            if (!isOfflineDemoMode && currentUser) {
-                const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_rooms_${roomId}`, 'state');
-                await setDoc(roomDocRef, gameState);
+            if (!isOfflineDemoMode && rtdb) {
+                if (Object.keys(scoreUpdates).length > 0) {
+                    await update(ref(rtdb, `${basePath}/players`), scoreUpdates).catch(console.error);
+                }
+                await set(ref(rtdb, `${basePath}/state`), gameState);
             } else {
                 renderAll();
             }
@@ -862,6 +999,9 @@
                 { name: '六組暴龍', avatar: '🦖', team: 'team6' }
             ];
 
+            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+            const botUpdates = {};
+
             for (let i = 0; i < botPresets.length; i++) {
                 const botId = `bot_${Date.now()}_${i}`;
                 const botData = {
@@ -873,10 +1013,11 @@
                     isBot: true
                 };
                 playersMap[botId] = botData;
-                if (!isOfflineDemoMode && currentUser) {
-                    const pRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_players_${roomId}`, botId);
-                    await setDoc(pRef, botData);
-                }
+                botUpdates[botId] = botData;
+            }
+
+            if (!isOfflineDemoMode && rtdb) {
+                await update(ref(rtdb, `${basePath}/players`), botUpdates).catch(console.error);
             }
             renderAll();
             showToast('🤖 已加入 6 位測試機器人至第一組～第六組！', 'success');
@@ -1046,7 +1187,7 @@
                     if (newRoom && newRoom !== roomId) {
                         roomId = newRoom;
                         if (roomBadge) roomBadge.textContent = `房號: ${roomId}`;
-                        setupFirestoreListeners();
+                        setupRealtimeDBListeners();
                         showToast(`🔄 已切換至房間：${roomId}`, 'info');
                     }
                 });
@@ -1234,7 +1375,7 @@
 
         function throttledSyncToCloud() {
             const now = Date.now();
-            if (now - lastSyncTime >= 250) {
+            if (now - lastSyncTime >= 150) {
                 lastSyncTime = now;
                 syncPlayerToCloud(false);
             } else if (!pendingSync) {
@@ -1243,13 +1384,13 @@
                     pendingSync = false;
                     lastSyncTime = Date.now();
                     syncPlayerToCloud(false);
-                }, 260);
+                }, 160);
             }
         }
 
         async function syncPlayerToCloud(isFullWrite = false) {
-            if (isOfflineDemoMode || !currentUser || !myProfile.joined) return;
-            const pRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_players_${roomId}`, myProfile.id);
+            if (isOfflineDemoMode || !rtdb || !myProfile.joined) return;
+            const playerRef = ref(rtdb, `artifacts/${appId}/public/data/shake_rtdb_${roomId}/players/${myProfile.id}`);
             const payload = {
                 id: myProfile.id,
                 name: myProfile.name,
@@ -1260,13 +1401,13 @@
             };
             try {
                 if (isFullWrite) {
-                    await setDoc(pRef, payload);
+                    await set(playerRef, payload);
+                    // 設定斷線自動清理 (若玩家關閉網頁可選擇保留或清除，這裡保留分數避免意外斷線分數歸零)
                 } else {
-                    await updateDoc(pRef, { score: myProfile.score });
+                    await update(playerRef, { score: myProfile.score });
                 }
             } catch (e) {
-                // 若文件意外被刪除則重建
-                await setDoc(pRef, payload).catch(() => {});
+                await set(playerRef, payload).catch(() => {});
             }
         }
 
@@ -1353,6 +1494,7 @@
 
         // 啟動應用程式
         window.addEventListener('DOMContentLoaded', () => {
+            initFirebaseConfigModal();
             switchRole(currentRole);
             initBackend();
         });
