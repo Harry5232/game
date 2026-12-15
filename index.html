@@ -67,15 +67,16 @@
                 </h3>
                 <button id="btn-close-fb-config" class="text-slate-400 hover:text-white text-xl font-bold px-2">✕</button>
             </div>
-            <p class="text-xs text-slate-300 leading-relaxed mb-3">
-                請貼上您在 Firebase Console 建立專案後取得的 <code class="text-amber-300 bg-slate-950 px-1 py-0.5 rounded">firebaseConfig</code> 物件（需包含 <code class="text-emerald-400">databaseURL</code>），儲存後所有掃描 QR Code 的手機即可透過 Realtime Database 即時同步分數！
-            </p>
+            <div class="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 mb-3 text-xs text-amber-200 leading-relaxed">
+                💡 系統已記錄您提供的金鑰（<code class="font-mono text-amber-300">BAJHMFJy2h...</code>）。若要連線至 Realtime Database，請從 Firebase Console「專案設定 → 網頁應用程式」複製並貼上包含 <code class="text-emerald-400 font-bold">databaseURL</code> 與 <code class="text-emerald-400 font-bold">apiKey</code> 的設定物件：
+            </div>
             <textarea id="fb-config-input" rows="7" class="w-full bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-xl p-3 text-xs font-mono text-emerald-300 outline-none mb-3" placeholder='{
   "apiKey": "AIzaSy...",
   "authDomain": "your-project.firebaseapp.com",
   "databaseURL": "https://your-project-default-rtdb.asia-southeast1.firebasedatabase.app",
   "projectId": "your-project",
-  "appId": "1:123456:web:abcdef"
+  "appId": "1:123456:web:abcdef",
+  "vapidKey": "BAJHMFJy2hB1FHXUuCsX7lnbYbm2Qe-XTPHbJdKaVlGHSqjsA3SAivuiAqWKGn9Xu1ottRmxaSE2Wu7sheNmo-w"
 }'></textarea>
             <div class="flex justify-between items-center gap-2">
                 <button id="btn-clear-fb-config" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold">
@@ -406,10 +407,23 @@
         // 狀態變數
         let app, rtdb, auth, currentUser;
         let isOfflineDemoMode = false; // 若無 Realtime DB 設定時的單機展示備援
-        let customFirebaseConfig = null; // 記憶體暫存使用者貼上的 Firebase 設定
+        const USER_PROVIDED_KEY = "BAJHMFJy2hB1FHXUuCsX7lnbYbm2Qe-XTPHbJdKaVlGHSqjsA3SAivuiAqWKGn9Xu1ottRmxaSE2Wu7sheNmo-w";
+        
+        // 預設內建您的正式 Firebase Realtime Database 設定 (game-98d70)
+        const DEFAULT_FIREBASE_CONFIG = {
+            apiKey: "AIzaSyASSXZ3KRstyOR_vjBfLbXPk4U-zcCNuqk",
+            authDomain: "game-98d70.firebaseapp.com",
+            databaseURL: "https://game-98d70-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "game-98d70",
+            storageBucket: "game-98d70.firebasestorage.app",
+            messagingSenderId: "280721103431",
+            appId: "1:280721103431:web:4423193779fdd8d4e66f62",
+            vapidKey: USER_PROVIDED_KEY
+        };
+        let customFirebaseConfig = { ...DEFAULT_FIREBASE_CONFIG }; // 預設直接使用您的 Realtime Database
         let activeRoomRef = null;
         let activePlayersRef = null;
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'shake-battle-rtdb';
+        const appId = 'game-98d70-shake-battle';
         
         // 解析網址參數 (?room=XXXX&role=player&cfg=...)
         const urlParams = new URLSearchParams(window.location.search);
@@ -523,6 +537,13 @@
             document.getElementById('btn-open-fb-config').onclick = () => {
                 if (customFirebaseConfig) {
                     input.value = JSON.stringify(customFirebaseConfig, null, 2);
+                } else if (!input.value.trim()) {
+                    input.value = JSON.stringify({
+                        apiKey: "請貼上您的_Firebase_apiKey",
+                        databaseURL: "https://您的專案名稱-default-rtdb.firebaseio.com",
+                        projectId: "您的專案名稱",
+                        vapidKey: USER_PROVIDED_KEY
+                    }, null, 2);
                 }
                 modal.classList.remove('hidden');
             };
@@ -530,12 +551,12 @@
                 modal.classList.add('hidden');
             };
             document.getElementById('btn-clear-fb-config').onclick = async () => {
-                customFirebaseConfig = null;
-                input.value = '';
+                customFirebaseConfig = { ...DEFAULT_FIREBASE_CONFIG };
+                input.value = JSON.stringify(DEFAULT_FIREBASE_CONFIG, null, 2);
                 modal.classList.add('hidden');
                 await initBackend();
                 updateQRCodeDisplay();
-                showToast('已切換回預設環境設定', 'info');
+                showToast('已恢復為 game-98d70 預設連線設定', 'info');
             };
             document.getElementById('btn-save-fb-config').onclick = async () => {
                 const rawText = input.value.trim();
@@ -547,14 +568,20 @@
                     // 支援貼上純 JSON 或帶有 const firebaseConfig = { ... }; 的 JS 程式碼片段
                     const jsonMatch = rawText.match(/\{[\s\S]*\}/);
                     if (!jsonMatch) throw new Error('找不到有效的設定物件');
-                    // 將未加雙引號的 JS key 轉換為標準 JSON key
+                    // 保留完整網址 (https://...) 不被冒號正則破壞，僅為物件屬性 key 補上雙引號
                     const normalizedJson = jsonMatch[0]
-                        .replace(/(['"])?([a-zA-Z0-9_]+)(['"])?\s*:/g, '"$2":')
+                        .replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":')
                         .replace(/'/g, '"')
                         .replace(/,\s*}/g, '}');
                     const parsed = JSON.parse(normalizedJson);
-                    if (!parsed.databaseURL) {
-                        throw new Error('設定中缺少 databaseURL (Realtime Database 網址)');
+                    if (!parsed.databaseURL || parsed.databaseURL.includes('您的專案名稱')) {
+                        throw new Error('請填寫正確的 databaseURL (Realtime Database 網址)');
+                    }
+                    if (!parsed.apiKey || parsed.apiKey.includes('請貼上')) {
+                        throw new Error('請填寫正確的 Firebase apiKey');
+                    }
+                    if (!parsed.vapidKey) {
+                        parsed.vapidKey = USER_PROVIDED_KEY;
                     }
                     customFirebaseConfig = parsed;
                     modal.classList.add('hidden');
@@ -579,10 +606,7 @@
                     await deleteApp(existingApp).catch(() => {});
                 }
 
-                let firebaseConfig = customFirebaseConfig;
-                if (!firebaseConfig && typeof __firebase_config !== 'undefined' && __firebase_config) {
-                    firebaseConfig = JSON.parse(__firebase_config);
-                }
+                let firebaseConfig = customFirebaseConfig || DEFAULT_FIREBASE_CONFIG;
 
                 if (!firebaseConfig || !firebaseConfig.apiKey) {
                     throw new Error("尚未設定 Realtime Database，目前為單機展示模式");
@@ -597,17 +621,17 @@
                 rtdb = getDatabase(app);
                 auth = getAuth(app);
 
-                // 先驗證匿名或自訂 Token 身份
-                if (!customFirebaseConfig && typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                    await signInWithCustomToken(auth, __initial_auth_token);
-                } else {
+                // 匿名登入驗證 (若專案未開啟 Anonymous Auth 亦容錯繼續連線 Realtime DB)
+                try {
                     await signInAnonymously(auth);
+                    currentUser = auth.currentUser;
+                } catch (authErr) {
+                    console.warn("匿名登入提示 (將使用訪客 ID 連線 Realtime DB):", authErr.message);
                 }
-                currentUser = auth.currentUser;
-                myProfile.id = currentUser ? currentUser.uid : ('rtdb_' + Math.random().toString(36).substring(2, 9));
+                myProfile.id = currentUser ? currentUser.uid : ('player_' + Math.random().toString(36).substring(2, 9));
                 isOfflineDemoMode = false;
 
-                updateConnectionStatus(true, `Realtime DB 已連線 (房號: ${roomId})`);
+                updateConnectionStatus(true, `Realtime DB 已連線: game-98d70 (房號: ${roomId})`);
                 setupRealtimeDBListeners();
             } catch (err) {
                 console.warn("Realtime DB 初始化降級:", err);
@@ -757,8 +781,8 @@
                     raw = 'https://' + raw;
                 }
                 let joinUrl = `${raw}?room=${roomId}&role=player`;
-                // 若有自訂 Firebase Realtime DB 設定，將精簡設定編碼帶入網址讓手機掃碼即連
-                if (customFirebaseConfig) {
+                // 僅當使用者手動更換為非預設專案時，才附加 cfg 參數保持 QR Code 網址簡潔
+                if (customFirebaseConfig && customFirebaseConfig.projectId !== DEFAULT_FIREBASE_CONFIG.projectId) {
                     const minimalCfg = {
                         apiKey: customFirebaseConfig.apiKey,
                         databaseURL: customFirebaseConfig.databaseURL,
