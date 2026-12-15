@@ -117,21 +117,24 @@
                     <!-- 網址環境說明與自訂輸入框 -->
                     <div class="w-full max-w-xs mx-auto mt-1 text-left">
                         <label class="block text-[11px] text-slate-400 mb-1 flex justify-between items-center">
-                            <span>參賽連線網址 (可依正式網址修改)：</span>
+                            <span>正式活動網址 (自動偵測或手動貼上)：</span>
                             <span id="url-env-badge" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-amber-400">偵測中</span>
                         </label>
                         <input type="text" id="custom-base-url" 
                             class="w-full bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 font-mono outline-none transition"
-                            placeholder="https://你的網站網址/shake_battle.html">
+                            placeholder="請貼上部署後的正式網址 (https://...)">
                         <p id="sandbox-url-hint" class="hidden text-[11px] text-amber-300/90 mt-1.5 leading-relaxed bg-amber-500/10 border border-amber-500/30 rounded-lg p-2">
-                            💡 目前處於預覽沙盒中，已為您產生可掃描的有效 QR Code；若要讓多支手機即時連線同場競技，請將此 HTML 檔案上傳至網頁空間（如 GitHub Pages / Vercel）並貼上網址。
+                            📌 目前為預覽視窗。將此檔案上傳至正式網站（如 GitHub Pages、Vercel、Netlify）後開啟，此處將自動鎖定您的正式網址並生成可多人連線的 QR Code！
                         </p>
                     </div>
 
-                    <!-- 複製連結按鈕 (方便透過通訊軟體分享) -->
+                    <!-- 複製連結與下載 QR Code 按鈕 -->
                     <div class="mt-3 flex justify-center gap-2">
-                        <button id="btn-copy-link" class="text-xs px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold border border-slate-700 transition inline-flex items-center gap-1.5">
-                            <span>🔗 複製參賽網址</span>
+                        <button id="btn-copy-link" class="text-xs px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold border border-slate-700 transition inline-flex items-center gap-1.5">
+                            <span>🔗 複製網址</span>
+                        </button>
+                        <button id="btn-download-qr" class="text-xs px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold border border-amber-500/40 transition inline-flex items-center gap-1.5">
+                            <span>📥 下載 QR Code</span>
                         </button>
                     </div>
                 </div>
@@ -158,7 +161,7 @@
             <p id="winner-subtitle" class="text-slate-300 text-lg mb-6">恭喜優勝隊伍獲得最高搖晃次數！</p>
             
             <!-- 排名列表 -->
-            <div id="final-rankings" class="space-y-3 mb-8 text-left">
+            <div id="final-rankings" class="space-y-2.5 mb-8 text-left max-h-[50vh] overflow-y-auto no-scrollbar">
                 <!-- 動態生成排名 -->
             </div>
 
@@ -166,6 +169,14 @@
                 返回大螢幕看板
             </button>
         </div>
+    </div>
+
+    <!-- 開賽 3-2-1-GO 全螢幕倒數遮罩 -->
+    <div id="countdown-overlay" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex flex-col items-center justify-center pointer-events-none">
+        <div id="countdown-number" class="text-9xl md:text-[12rem] font-black text-transparent bg-clip-text bg-gradient-to-b from-amber-300 via-orange-500 to-rose-600 drop-shadow-[0_0_35px_rgba(245,158,11,0.8)] transition-transform duration-200">
+            3
+        </div>
+        <div class="text-xl md:text-2xl font-black text-white tracking-widest mt-4">準備握緊手機！</div>
     </div>
 
     <!-- ========================================== -->
@@ -178,19 +189,26 @@
             <div class="flex items-center gap-2">
                 <span class="text-2xl">⚡</span>
                 <span class="font-black text-lg tracking-wide">瘋狂搖一搖</span>
+                <span id="player-room-badge" class="text-xs font-mono bg-slate-800 text-amber-400 px-2 py-0.5 rounded border border-slate-700">房號: ----</span>
             </div>
             <button id="btn-switch-to-host" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 text-slate-400 border border-slate-700">
-                🖥️ 切換投影幕
+                🖥️ 投影幕
             </button>
         </div>
 
         <!-- 步驟 A：玩家設定表單 (未加入時顯示) -->
-        <div id="player-setup-card" class="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl my-auto">
+        <div id="player-setup-card" class="bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-2xl my-auto">
             <h2 class="text-2xl font-black text-center mb-1">建立參賽角色</h2>
-            <p class="text-slate-400 text-xs text-center mb-6">選擇你的頭像、名稱與所屬戰隊</p>
+            <p class="text-slate-400 text-xs text-center mb-4">設定你的頭像、名稱與所屬組別</p>
+
+            <!-- 房間代碼確認欄 (支援手動輸入 4 碼房號加入) -->
+            <div class="mb-4 bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between">
+                <span class="text-xs font-bold text-slate-400">🎯 比賽房間代碼：</span>
+                <input type="text" id="player-room-input" maxlength="6" class="w-24 bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-lg px-2 py-1 text-center font-mono font-black text-amber-400 uppercase outline-none" />
+            </div>
 
             <!-- 1. 選擇頭像 -->
-            <div class="mb-5">
+            <div class="mb-4">
                 <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">1. 選擇專屬頭像</label>
                 <div id="avatar-selector" class="grid grid-cols-6 gap-2">
                     <!-- JS 動態生成頭像按鈕 -->
@@ -198,16 +216,16 @@
             </div>
 
             <!-- 2. 輸入名稱 -->
-            <div class="mb-5">
+            <div class="mb-4">
                 <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">2. 輸入你的暱稱</label>
                 <input type="text" id="player-name-input" maxlength="10" placeholder="例如：閃電手、搖滾王..." 
-                    class="w-full bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-xl px-4 py-3 text-white font-bold outline-none transition">
+                    class="w-full bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-xl px-4 py-2.5 text-white font-bold outline-none transition">
             </div>
 
             <!-- 3. 選擇組別 -->
-            <div class="mb-6">
-                <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">3. 選擇所屬組別 (第一組～第六組，同組分數累加)</label>
-                <div id="team-selector" class="grid grid-cols-2 gap-2.5">
+            <div class="mb-5">
+                <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">3. 選擇所屬組別 (第一組～第六組)</label>
+                <div id="team-selector" class="grid grid-cols-2 gap-2">
                     <!-- JS 動態生成第一組到第六組選擇卡片 -->
                 </div>
             </div>
@@ -548,24 +566,21 @@
         // ==========================================
         function getValidBaseUrl() {
             const href = window.location.href;
-            // 判斷是否為正式 HTTP/HTTPS 公開網址 (排除 about:srcdoc, blob:, file:, localhost 等內部沙盒路徑)
+            // 判斷是否為正式 HTTP/HTTPS 公開網址 (排除 about:srcdoc, blob:, file: 等沙盒預覽環境)
             const isSandbox = !href.startsWith('http') || 
                               href.startsWith('blob:') || 
-                              window.location.origin === 'null' ||
-                              window.location.hostname === 'localhost' ||
-                              window.location.hostname === '127.0.0.1';
+                              window.location.origin === 'null';
                               
             const badge = document.getElementById('url-env-badge');
             const hint = document.getElementById('sandbox-url-hint');
             
             if (isSandbox) {
                 if (badge) {
-                    badge.textContent = '沙盒預覽環境';
+                    badge.textContent = '預覽模式 (請貼上正式網址)';
                     badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300';
                 }
                 if (hint) hint.classList.remove('hidden');
-                // 提供標準且可被任何手機相機辨識的 HTTPS 網址格式，避免掃描出現無效文字或錯誤
-                return 'https://shake-battle.web.app/index.html';
+                return '';
             } else {
                 if (badge) {
                     badge.textContent = '正式連線網址';
@@ -583,7 +598,7 @@
 
             const safeUrl = (targetUrl && targetUrl.trim().length > 0) 
                 ? targetUrl.trim() 
-                : `https://shake-battle.web.app/index.html?room=${roomId}&role=player`;
+                : `ROOM:${roomId}`;
 
             try {
                 if (typeof QRious !== 'undefined') {
@@ -602,7 +617,6 @@
                     throw new Error('QRious 未載入');
                 }
             } catch (e) {
-                // 備援方案：使用高穩定度 QR Code 圖片生成服務
                 canvas.classList.add('hidden');
                 fallbackImg.classList.remove('hidden');
                 fallbackImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=8&data=${encodeURIComponent(safeUrl)}`;
@@ -618,8 +632,8 @@
             baseUrlInput.value = initialBaseUrl;
 
             const buildJoinUrl = () => {
-                let raw = baseUrlInput.value.trim().split('?')[0] || initialBaseUrl;
-                // 若使用者忘記加 http:// 或 https://，自動補上確保手機相機掃描能直接開啟網頁
+                let raw = baseUrlInput.value.trim().split('?')[0];
+                if (!raw) return '';
                 if (!raw.startsWith('http://') && !raw.startsWith('https://')) {
                     raw = 'https://' + raw;
                 }
@@ -629,7 +643,7 @@
             // 首次生成供手機掃描的 QR Code
             renderQRCode(buildJoinUrl());
 
-            // 當使用者手動修改網址時，即時重新生成對應的 QR Code
+            // 當使用者手動貼上或修改網址時，即時重新生成對應的 QR Code
             baseUrlInput.addEventListener('input', () => {
                 renderQRCode(buildJoinUrl());
             });
@@ -637,17 +651,36 @@
             // 複製連結按鈕 (使用相容 iframe 的 execCommand)
             document.getElementById('btn-copy-link').onclick = () => {
                 const currentJoinUrl = buildJoinUrl();
+                if (!currentJoinUrl) {
+                    showToast('⚠️ 請先在上方輸入框貼上您部署後的正式網頁網址！', 'warning');
+                    baseUrlInput.focus();
+                    return;
+                }
                 const tempInput = document.createElement('input');
                 tempInput.value = currentJoinUrl;
                 document.body.appendChild(tempInput);
                 tempInput.select();
                 document.execCommand('copy');
                 document.body.removeChild(tempInput);
-                showToast('📋 已複製參賽連結！可貼給朋友加入', 'success');
+                showToast('📋 已複製正式參賽連結！', 'success');
             };
 
-            // 開始 30 秒競賽
-            document.getElementById('btn-start-game').onclick = startGame;
+            // 下載 QR Code 圖片按鈕 (方便放入活動投影片)
+            document.getElementById('btn-download-qr').onclick = () => {
+                const canvas = document.getElementById('qrcode-canvas');
+                if (!canvas || canvas.classList.contains('hidden')) {
+                    showToast('⚠️ 目前無法匯出圖片，請直接截圖使用', 'warning');
+                    return;
+                }
+                const link = document.createElement('a');
+                link.download = `搖手機競賽_房號${roomId}_QRCode.png`;
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+                showToast('📥 已下載 QR Code 圖檔！', 'success');
+            };
+
+            // 開始 30 秒競賽 (含 3-2-1 倒數開場)
+            document.getElementById('btn-start-game').onclick = triggerCountdownAndStart;
 
             // 重置遊戲
             document.getElementById('btn-reset-game').onclick = resetGame;
@@ -661,13 +694,46 @@
             };
         }
 
-        async function startGame() {
+        function triggerCountdownAndStart() {
             const playerCount = Object.keys(playersMap).length;
             if (playerCount === 0) {
-                showToast('⚠️ 目前還沒有參賽者！請先掃描 QR Code 或點「+4測試機器人」', 'warning');
+                showToast('⚠️ 目前還沒有參賽者！請先掃描 QR Code 或點「+6測試機器人」', 'warning');
                 return;
             }
 
+            const overlay = document.getElementById('countdown-overlay');
+            const numEl = document.getElementById('countdown-number');
+            const btnStart = document.getElementById('btn-start-game');
+            btnStart.disabled = true;
+            btnStart.classList.add('opacity-50');
+
+            let count = 3;
+            numEl.textContent = count;
+            overlay.classList.remove('hidden');
+            playSound('tick');
+
+            const cdTimer = setInterval(() => {
+                count -= 1;
+                if (count > 0) {
+                    numEl.textContent = count;
+                    numEl.style.transform = 'scale(1.25)';
+                    setTimeout(() => { numEl.style.transform = 'scale(1)'; }, 150);
+                    playSound('tick');
+                } else if (count === 0) {
+                    numEl.textContent = 'GO!';
+                    numEl.style.transform = 'scale(1.35)';
+                    playSound('start');
+                } else {
+                    clearInterval(cdTimer);
+                    overlay.classList.add('hidden');
+                    btnStart.disabled = false;
+                    btnStart.classList.remove('opacity-50');
+                    startGame();
+                }
+            }, 850);
+        }
+
+        async function startGame() {
             const endTime = Date.now() + GAME_DURATION * 1000;
             gameState = {
                 status: 'playing',
@@ -688,7 +754,6 @@
                 const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_rooms_${roomId}`, 'state');
                 await setDoc(roomDocRef, gameState);
             } else {
-                playSound('start');
                 renderAll();
             }
 
@@ -846,6 +911,13 @@
             const stats = calculateTeamStats();
             const teamsArray = Object.values(stats);
             
+            // 計算即時名次 (依總分排序)
+            const sortedScores = [...teamsArray].sort((a, b) => b.totalScore - a.totalScore);
+            const rankMap = {};
+            sortedScores.forEach((t, index) => {
+                rankMap[t.id] = t.totalScore > 0 ? index + 1 : null;
+            });
+
             // 找出最高分以計算進度條百分比 (最低基準 80 分避免開局條太滿)
             const maxScore = Math.max(80, ...teamsArray.map(t => t.totalScore));
             const totalPlayers = Object.keys(playersMap).length;
@@ -872,8 +944,15 @@
 
             // 渲染第一組到第六組動態長條圖看板
             const boardEl = document.getElementById('teams-board');
+            const rankBadges = { 1: '👑 第1名', 2: '🥈 第2名', 3: '🥉 第3名' };
             boardEl.innerHTML = teamsArray.map(team => {
                 const percentage = Math.min(100, Math.round((team.totalScore / maxScore) * 100));
+                const currentRank = rankMap[team.id];
+                const isFirstPlace = currentRank === 1;
+                const rankBadgeHtml = currentRank && rankBadges[currentRank]
+                    ? `<span class="ml-1.5 text-[11px] font-black px-2 py-0.5 rounded-full ${isFirstPlace ? 'bg-amber-400 text-slate-950 animate-pulse' : 'bg-slate-800 text-slate-200'}">${rankBadges[currentRank]}</span>`
+                    : '';
+
                 const membersHtml = team.members.length > 0
                     ? team.members.map(m => `
                         <div class="inline-flex items-center gap-1 bg-slate-950/80 border border-slate-700/80 px-2 py-0.5 rounded-full text-[11px]">
@@ -885,12 +964,15 @@
                     : `<span class="text-[11px] text-slate-500 italic">尚無組員加入...</span>`;
 
                 return `
-                    <div class="bg-slate-900/90 border-2 ${team.borderClass}/60 rounded-2xl p-3.5 shadow-lg transition-all flex flex-col justify-between">
+                    <div class="bg-slate-900/90 border-2 ${isFirstPlace ? 'border-amber-400 shadow-amber-500/20' : `${team.borderClass}/60`} rounded-2xl p-3.5 shadow-lg transition-all flex flex-col justify-between">
                         <div class="flex justify-between items-center mb-1.5">
                             <div class="flex items-center gap-2">
                                 <span class="text-xl md:text-2xl">${team.icon}</span>
                                 <div>
-                                    <h3 class="text-base md:text-lg font-black ${team.textClass} leading-tight">${team.name}</h3>
+                                    <div class="flex items-center">
+                                        <h3 class="text-base md:text-lg font-black ${team.textClass} leading-tight">${team.name}</h3>
+                                        ${rankBadgeHtml}
+                                    </div>
                                     <span class="text-[11px] text-slate-400">組員：${team.members.length} 人</span>
                                 </div>
                             </div>
@@ -954,6 +1036,22 @@
         // 6. 手機參賽者端 (Player) 邏輯與搖晃偵測
         // ==========================================
         function initPlayerView() {
+            const roomBadge = document.getElementById('player-room-badge');
+            const roomInput = document.getElementById('player-room-input');
+            if (roomBadge) roomBadge.textContent = `房號: ${roomId}`;
+            if (roomInput) {
+                roomInput.value = roomId;
+                roomInput.addEventListener('change', () => {
+                    const newRoom = roomInput.value.trim().toUpperCase();
+                    if (newRoom && newRoom !== roomId) {
+                        roomId = newRoom;
+                        if (roomBadge) roomBadge.textContent = `房號: ${roomId}`;
+                        setupFirestoreListeners();
+                        showToast(`🔄 已切換至房間：${roomId}`, 'info');
+                    }
+                });
+            }
+
             // 渲染頭像選擇器
             const avatarContainer = document.getElementById('avatar-selector');
             avatarContainer.innerHTML = AVATARS.map((av, idx) => `
