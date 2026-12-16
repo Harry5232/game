@@ -29,6 +29,14 @@
         .animate-pop-in {
             animation: pop-in 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
         }
+        @keyframes circle-hue-cycle {
+            0% { filter: hue-rotate(0deg) brightness(1.05); transform: scale(1); }
+            50% { filter: hue-rotate(45deg) brightness(1.2); transform: scale(1.03); }
+            100% { filter: hue-rotate(0deg) brightness(1.05); transform: scale(1); }
+        }
+        .animate-circle-active {
+            animation: circle-hue-cycle 1.6s ease-in-out infinite;
+        }
         .no-select {
             user-select: none;
             -webkit-user-select: none;
@@ -242,19 +250,25 @@
 
             <!-- 中央大計數與觸控備用大圓鈕 -->
             <div class="flex-1 flex flex-col items-center justify-center gap-4 my-2">
-                <button id="btn-shake-tap" type="button" class="no-select w-56 h-56 rounded-full bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 p-2 shadow-[0_0_50px_rgba(249,115,22,0.35)] active:scale-90 transition-transform flex items-center justify-center">
-                    <div class="w-full h-full rounded-full bg-slate-950/90 flex flex-col items-center justify-center border-4 border-amber-400/40">
-                        <span class="text-xs font-bold text-slate-400 mb-1">我的搖晃次數</span>
-                        <span id="my-score-display" class="text-6xl font-black text-white tabular-nums">0</span>
-                        <span class="text-[11px] font-bold text-amber-400 mt-2">搖晃手機 或 點擊加速！</span>
+                <button id="btn-shake-tap" type="button" class="no-select w-60 h-60 rounded-full bg-gradient-to-br from-slate-700 via-slate-600 to-slate-800 p-2.5 shadow-xl active:scale-90 transition-all duration-150 flex items-center justify-center">
+                    <div id="shake-circle-inner" class="w-full h-full rounded-full bg-slate-950/95 flex flex-col items-center justify-center border-4 border-slate-700/60 transition-colors duration-200 px-3">
+                        <span class="text-xs font-bold text-slate-400">我的搖晃次數</span>
+                        <span id="my-score-display" class="text-6xl font-black text-white tabular-nums leading-tight">0</span>
+                        <div id="circle-team-score-box" class="hidden mt-1 px-3 py-0.5 rounded-full bg-white/10 border border-white/15 text-xs font-black text-amber-300 tabular-nums">
+                            同桌總計：<span id="circle-team-score-val">0</span>
+                        </div>
+                        <span id="shake-circle-hint" class="text-[11px] font-bold text-slate-400 mt-2">等待開賽中...</span>
                     </div>
                 </button>
             </div>
 
             <!-- 底部全桌總分看板 -->
-            <div class="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 flex items-center justify-between shadow-lg">
-                <span class="text-sm font-bold text-slate-300">🏆 同桌目前總分</span>
-                <span id="my-team-score-display" class="text-3xl font-black text-amber-400 tabular-nums">0</span>
+            <div id="bottom-team-score-card" class="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 flex items-center justify-between shadow-lg transition-all duration-300">
+                <div>
+                    <div class="text-sm font-black text-slate-200">🏆 <span id="bottom-team-name">第一桌</span> 總計數</div>
+                    <div class="text-[11px] text-slate-400">同桌所有成員即時加總</div>
+                </div>
+                <span id="my-team-score-display" class="text-4xl font-black text-amber-400 tabular-nums">0</span>
             </div>
         </div>
     </div>
@@ -377,6 +391,14 @@
         ];
 
         const AVATARS = ['🐶', '🐱', '🦊', '🦁', '🐼', '🐨', '🐯', '🐸', '🐵', '🦄', '🐲', '🚀'];
+
+        const ACTIVE_CIRCLE_GRADIENTS = [
+            'from-emerald-400 via-teal-500 to-cyan-600 shadow-[0_0_55px_rgba(16,185,129,0.55)]',
+            'from-amber-400 via-orange-500 to-rose-600 shadow-[0_0_55px_rgba(249,115,22,0.55)]',
+            'from-fuchsia-500 via-purple-500 to-indigo-600 shadow-[0_0_55px_rgba(192,38,211,0.55)]',
+            'from-sky-400 via-blue-500 to-indigo-600 shadow-[0_0_55px_rgba(14,165,233,0.55)]',
+            'from-lime-400 via-emerald-500 to-green-600 shadow-[0_0_55px_rgba(132,204,22,0.55)]'
+        ];
 
         // ==========================================
         // 3. 全域遊戲與連線狀態
@@ -1225,26 +1247,77 @@
             const banner = document.getElementById('player-status-banner');
             const myScoreEl = document.getElementById('my-score-display');
             const teamScoreEl = document.getElementById('my-team-score-display');
+            const circleTeamBox = document.getElementById('circle-team-score-box');
+            const circleTeamVal = document.getElementById('circle-team-score-val');
+            const bottomTeamName = document.getElementById('bottom-team-name');
+            const bottomCard = document.getElementById('bottom-team-score-card');
+            const shakeBtn = document.getElementById('btn-shake-tap');
+            const circleInner = document.getElementById('shake-circle-inner');
+            const circleHint = document.getElementById('shake-circle-hint');
 
             if (myScoreEl) myScoreEl.textContent = myLocalScore;
 
             const stats = computeTeamStats();
             const myTeamStat = stats.find(s => s.id === selectedTeamId);
-            if (teamScoreEl && myTeamStat) {
-                teamScoreEl.textContent = myTeamStat.totalScore;
-            }
+            const teamTotal = myTeamStat ? myTeamStat.totalScore : 0;
+
+            if (teamScoreEl) teamScoreEl.textContent = teamTotal;
+            if (circleTeamVal) circleTeamVal.textContent = teamTotal;
+            if (bottomTeamName && myTeamStat) bottomTeamName.textContent = myTeamStat.name;
 
             if (banner) {
                 const modeLabel = (gameState.duration === 60) ? '🔥 60秒正式版' : '⏱️ 10秒試玩版';
                 if (gameState.status === 'waiting') {
                     banner.className = 'inline-block px-4 py-1.5 rounded-full bg-slate-800 text-slate-300 text-sm font-bold';
                     banner.textContent = `⏳ 等待主持人開始（${modeLabel}）`;
+                    circleTeamBox?.classList.add('hidden');
+                    if (shakeBtn) {
+                        shakeBtn.className = 'no-select w-60 h-60 rounded-full bg-gradient-to-br from-slate-700 via-slate-600 to-slate-800 p-2.5 shadow-xl active:scale-90 transition-all duration-150 flex items-center justify-center';
+                    }
+                    if (circleInner) {
+                        circleInner.className = 'w-full h-full rounded-full bg-slate-950/95 flex flex-col items-center justify-center border-4 border-slate-700/60 transition-colors duration-200 px-3';
+                    }
+                    if (circleHint) {
+                        circleHint.className = 'text-[11px] font-bold text-slate-400 mt-2';
+                        circleHint.textContent = '等待開賽中...';
+                    }
+                    if (bottomCard) {
+                        bottomCard.className = 'bg-slate-900/90 border border-slate-800 rounded-3xl p-4 flex items-center justify-between shadow-lg transition-all duration-300';
+                    }
                 } else if (gameState.status === 'playing') {
                     banner.className = 'inline-block px-4 py-1.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-sm font-black animate-pulse';
                     banner.textContent = '🔥 比賽進行中！快用力搖晃手機！';
+                    circleTeamBox?.classList.remove('hidden');
+
+                    const gradIdx = Math.floor(myLocalScore / 3) % ACTIVE_CIRCLE_GRADIENTS.length;
+                    const activeGrad = ACTIVE_CIRCLE_GRADIENTS[gradIdx];
+                    if (shakeBtn) {
+                        shakeBtn.className = `no-select w-60 h-60 rounded-full bg-gradient-to-br ${activeGrad} animate-circle-active p-2.5 active:scale-90 transition-all duration-150 flex items-center justify-center`;
+                    }
+                    if (circleInner) {
+                        circleInner.className = 'w-full h-full rounded-full bg-slate-950/85 flex flex-col items-center justify-center border-4 border-white/40 transition-colors duration-200 px-3';
+                    }
+                    if (circleHint) {
+                        circleHint.className = 'text-[11px] font-black text-emerald-300 mt-2';
+                        circleHint.textContent = '⚡ 快搖晃手機或連點！';
+                    }
+                    if (bottomCard && myTeamStat) {
+                        bottomCard.className = `bg-slate-900/95 border-2 ${myTeamStat.borderClass} rounded-3xl p-4 flex items-center justify-between shadow-xl transition-all duration-300`;
+                    }
                 } else {
                     banner.className = 'inline-block px-4 py-1.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-sm font-black';
                     banner.textContent = '🏁 時間到！請看投影布幕最終成績！';
+                    circleTeamBox?.classList.remove('hidden');
+                    if (shakeBtn) {
+                        shakeBtn.className = 'no-select w-60 h-60 rounded-full bg-gradient-to-br from-amber-400 via-yellow-500 to-amber-600 p-2.5 shadow-[0_0_40px_rgba(251,191,36,0.4)] transition-all duration-300 flex items-center justify-center';
+                    }
+                    if (circleInner) {
+                        circleInner.className = 'w-full h-full rounded-full bg-slate-950/90 flex flex-col items-center justify-center border-4 border-amber-300/60 transition-colors duration-200 px-3';
+                    }
+                    if (circleHint) {
+                        circleHint.className = 'text-[11px] font-black text-amber-300 mt-2';
+                        circleHint.textContent = '🏆 比賽結束！';
+                    }
                 }
             }
         }
