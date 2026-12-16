@@ -819,6 +819,8 @@
                     if (prevStatus !== 'playing' && gameState.status === 'playing') {
                         onGameStarted();
                     } else if (prevStatus === 'playing' && gameState.status === 'finished') {
+                        // 遊戲結束瞬間強制將手機端最終計數同步至資料庫，確保與大螢幕 100% 一致
+                        flushPlayerScoreToDB(true);
                         onGameFinished();
                     } else if (gameState.status === 'waiting') {
                         myLocalScore = 0;
@@ -830,10 +832,19 @@
                 });
 
                 const unsubPlayers = onValue(playersRef, (snapshot) => {
-                    playersMap = snapshot.val() || {};
-                    if (playersMap[myPlayerId] && gameState.status === 'waiting') {
-                        myLocalScore = playersMap[myPlayerId].score || 0;
+                    const remotePlayers = snapshot.val() || {};
+                    if (gameState.status === 'playing' && remotePlayers[myPlayerId]) {
+                        // 比賽進行中以較高者為準，避免網路延遲回傳舊分數覆蓋手機最新搖晃次數
+                        const remoteScore = Number(remotePlayers[myPlayerId].score) || 0;
+                        if (remoteScore > myLocalScore) {
+                            myLocalScore = remoteScore;
+                        }
+                        remotePlayers[myPlayerId].score = myLocalScore;
+                    } else if (remotePlayers[myPlayerId] && gameState.status === 'waiting') {
+                        myLocalScore = Number(remotePlayers[myPlayerId].score) || 0;
+                        lastSyncedScore = myLocalScore;
                     }
+                    playersMap = remotePlayers;
                     renderHostBoard();
                     renderPlayerGameState();
                 });
@@ -1066,6 +1077,8 @@
 
         function onGameFinished() {
             if (hostTimerInterval) clearInterval(hostTimerInterval);
+            // 確保結束瞬間立即執行最後一次分數寫入
+            flushPlayerScoreToDB(true);
             playVictoryFanfare();
             if (currentRole === 'host') {
                 showResultModal();
@@ -1452,11 +1465,12 @@
 
             myScoreEl.textContent = myLocalScore;
 
-            // 計算同桌目前總分
+            // 計算同桌目前總分（統一直接加總 playersMap 中同桌所有成員的分數，確保與大螢幕算法完全一致）
             let teamTotal = 0;
             Object.entries(playersMap).forEach(([pid, p]) => {
                 if (p.team === myProfile.team) {
-                    teamTotal += (pid === myPlayerId) ? Math.max(myLocalScore, Number(p.score) || 0) : (Number(p.score) || 0);
+                    const scoreVal = (pid === myPlayerId) ? myLocalScore : (Number(p.score) || 0);
+                    teamTotal += scoreVal;
                 }
             });
             teamScoreEl.textContent = teamTotal;
@@ -1467,23 +1481,43 @@
                 const dur = gameState.duration || selectedDuration;
                 const modeLabel = dur === 10 ? '⏱️ 10秒試玩版' : '🔥 60秒正式版';
                 statusBanner.textContent = `⏳ 等待主持人開始（${modeLabel}）`;
-                statusBanner.className = 'inline-block px-4 py-1.5 rounded-full bg-slate-800 text-slate-300 text-xs sm:text-sm font-bold';
+                statusBanner.className = 'inline-block px-4 py-1.5 rounded-full bg-slate-800 text-slate-300 text-sm font-bold';
                 if (tapBtn) tapBtn.classList.remove('animate-pulse-ring');
             } else if (gameState.status === 'playing') {
-                statusBanner.className = 'inline-block px-4 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-sm font-black';
                 if (tapBtn) tapBtn.classList.add('animate-pulse-ring');
-
-                const updatePlayerClock = () => {
+                const updatePlayerTimer = () => {
                     const rem = Math.max(0, (gameState.endTime - Date.now()) / 1000);
-                    statusBanner.textContent = `🔥 瘋狂搖晃中！剩餘 ${rem.toFixed(1)} 秒`;
-                    if (rem <= 0) clearInterval(playerTimerInterval);
+                    statusBanner.textContent = `🔥 比賽進行中！剩餘 ${rem.toFixed(1)} 秒，快搖！`;
+                    statusBanner.className = 'inline-block px-4 py-1.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-sm font-black';
+                    if (rem <= 0 && playerTimerInterval) {
+                        clearInterval(playerTimerInterval);
+                    }
                 };
-                updatePlayerClock();
-                playerTimerInterval = setInterval(updatePlayerClock, 100);
+                updatePlayerTimer();
+                playerTimerInterval = setInterval(updatePlayerTimer, 100);
             } else if (gameState.status === 'finished') {
-                statusBanner.textContent = '🏁 比賽結束！請看投影布幕最終成績';
-                statusBanner.className = 'inline-block px-4 py-1.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-sm font-black';
+                statusBanner.textContent = `🏁 比賽結束！你共搖了 ${myLocalScore} 次！`;
+                statusBanner.className = 'inline-block px-4 py-1.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-sm font-black';
                 if (tapBtn) tapBtn.classList.remove('animate-pulse-ring');
+            }
+        }
+
+        async function flushPlayerScoreToDB(force = false) {
+            if (!myProfile.joined) return;
+            if (!force && myLocalScore === lastSyncedScore) return;
+            lastSyncedScore = myLocalScore;
+
+            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+            if (useRtdb && rtdb) {
+                await update(ref(rtdb, `${basePath}/players/${myPlayerId}`), {
+                    score: myLocalScore,
+                    updatedAt: Date.now()
+                }).catch(() => {});
+            } else if (useCloud && db) {
+                const pDoc = doc(db, 'artifacts', appId, 'public', 'data', `shake_room_${roomId}_players`, myPlayerId);
+                await updateDoc(pDoc, { score: myLocalScore }).catch(() => {});
+            } else if (window._localBC) {
+                window._localBC.postMessage({ type: 'players', payload: playersMap });
             }
         }
 
@@ -1500,32 +1534,26 @@
                 try { navigator.vibrate(25); } catch (e) {}
             }
 
-            if (playersMap[myPlayerId]) {
+            if (!playersMap[myPlayerId]) {
+                playersMap[myPlayerId] = {
+                    name: myProfile.name,
+                    avatar: myProfile.avatar,
+                    team: myProfile.team,
+                    score: myLocalScore
+                };
+            } else {
                 playersMap[myPlayerId].score = myLocalScore;
             }
+
             renderPlayerGameState();
             renderHostBoard();
 
-            // 節流同步至 Firebase Realtime Database (每 150ms 批次寫入一次)
+            // 縮短節流間隔至 80ms，並確保每次搖晃最終都會完整寫入資料庫
             if (!syncTimer) {
                 syncTimer = setTimeout(async () => {
                     syncTimer = null;
-                    if (myLocalScore === lastSyncedScore) return;
-                    lastSyncedScore = myLocalScore;
-
-                    const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
-                    if (useRtdb && rtdb) {
-                        update(ref(rtdb, `${basePath}/players/${myPlayerId}`), {
-                            score: myLocalScore,
-                            updatedAt: Date.now()
-                        }).catch(() => {});
-                    } else if (useCloud && db) {
-                        const pDoc = doc(db, 'artifacts', appId, 'public', 'data', `shake_room_${roomId}_players`, myPlayerId);
-                        updateDoc(pDoc, { score: myLocalScore }).catch(() => {});
-                    } else if (window._localBC) {
-                        window._localBC.postMessage({ type: 'players', payload: playersMap });
-                    }
-                }, 150);
+                    await flushPlayerScoreToDB(false);
+                }, 80);
             }
         }
 
