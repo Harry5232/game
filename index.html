@@ -727,8 +727,13 @@
                     }
                 } catch (e) {}
             }
-            // 直接使用您原本設定的 game-98d70 Firebase Realtime Database
+            // 預設直接使用您原本設定的 game-98d70 Firebase Realtime Database
             return DEFAULT_FIREBASE_CONFIG;
+        }
+
+        function getRtdbBasePath() {
+            // 使用標準且簡潔的房間路徑，確保在 Firebase Realtime Database 預設規則下順暢讀寫
+            return `shake_rooms/${roomId}`;
         }
 
         function updateConnectionBadge(status, label) {
@@ -758,7 +763,7 @@
                 const cfg = getActiveFirebaseConfig();
                 const app = initializeApp(cfg, 'shakeApp_' + Date.now());
 
-                // 優先直接初始化 Realtime Database (不等待 Auth 阻塞)
+                // 直接初始化您原本的 Firebase Realtime Database
                 if (cfg.databaseURL) {
                     rtdb = getDatabase(app);
                     useRtdb = true;
@@ -768,14 +773,6 @@
                     useCloud = true;
                     updateConnectionBadge('cloud', 'Firestore 雲端同步');
                 }
-
-                // 背景嘗試匿名登入（若專案有開啟 Auth 則自動取得身分）
-                try {
-                    auth = getAuth(app);
-                    signInAnonymously(auth).then(() => {
-                        currentUser = auth.currentUser;
-                    }).catch(() => {});
-                } catch (authErr) {}
             } catch (err) {
                 console.warn('Firebase init fallback to local:', err);
                 useRtdb = false;
@@ -795,7 +792,7 @@
             });
             roomListenersUnsub = [];
 
-            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+            const basePath = getRtdbBasePath();
 
             if (useRtdb && rtdb) {
                 const stateRef = ref(rtdb, `${basePath}/state`);
@@ -819,7 +816,6 @@
                     if (prevStatus !== 'playing' && gameState.status === 'playing') {
                         onGameStarted();
                     } else if (prevStatus === 'playing' && gameState.status === 'finished') {
-                        // 遊戲結束瞬間強制將手機端最終計數同步至資料庫，確保與大螢幕 100% 一致
                         flushPlayerScoreToDB(true);
                         onGameFinished();
                     } else if (gameState.status === 'waiting') {
@@ -833,6 +829,9 @@
 
                     renderHostBoard();
                     renderPlayerGameState();
+                }, (error) => {
+                    console.error('Realtime DB state read error:', error);
+                    updateConnectionBadge('local', 'DB 讀取受限，請檢查規則');
                 });
 
                 const unsubPlayers = onValue(playersRef, (snapshot) => {
@@ -840,13 +839,11 @@
                     if (remotePlayers[myPlayerId]) {
                         const remoteScore = Number(remotePlayers[myPlayerId].score) || 0;
                         if (gameState.status === 'playing') {
-                            // 比賽進行中以較高者為準，避免網路延遲回傳舊分數覆蓋手機最新搖晃次數
                             if (remoteScore > myLocalScore) {
                                 myLocalScore = remoteScore;
                             }
                             remotePlayers[myPlayerId].score = myLocalScore;
                         } else if (gameState.status === 'finished') {
-                            // 比賽結束後，若本機有未完成補傳的高分則補傳；否則完全以資料庫最終權威數字為準，確保手機與大螢幕100%一致
                             if (myLocalScore > remoteScore) {
                                 remotePlayers[myPlayerId].score = myLocalScore;
                                 flushPlayerScoreToDB(true);
@@ -862,7 +859,6 @@
                     playersMap = remotePlayers;
                     renderHostBoard();
                     renderPlayerGameState();
-                    // 若最終排行榜彈窗已開啟，同步更新排行榜數字，確保與統計看板及手機端零誤差
                     const resultModal = document.getElementById('result-modal');
                     if (gameState.status === 'finished' && resultModal && !resultModal.classList.contains('hidden')) {
                         showResultModal();
@@ -936,7 +932,7 @@
             renderHostBoard();
             showToast(seconds === 10 ? '⏱️ 已切換為「10秒試玩版本」' : '🔥 已切換為「60秒正式版本」', 'info');
 
-            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+            const basePath = getRtdbBasePath();
             if (useRtdb && rtdb) {
                 update(ref(rtdb, `${basePath}/state`), { duration: seconds }).catch(() => {});
             } else if (useCloud && db) {
@@ -1014,7 +1010,7 @@
             myLocalScore = 0;
             lastSyncedScore = 0;
 
-            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+            const basePath = getRtdbBasePath();
             if (useRtdb && rtdb) {
                 await set(ref(rtdb, `${basePath}/state`), gameState).catch(() => {});
                 if (Object.keys(resetUpdates).length > 0) {
@@ -1076,7 +1072,7 @@
                             Object.keys(playersMap).forEach(pid => {
                                 if (playersMap[pid].isBot) botUpdates[`${pid}/score`] = playersMap[pid].score;
                             });
-                            update(ref(rtdb, `artifacts/${appId}/public/data/shake_rtdb_${roomId}/players`), botUpdates).catch(() => {});
+                            update(ref(rtdb, `${getRtdbBasePath()}/players`), botUpdates).catch(() => {});
                         }
                         renderHostBoard();
                     }
@@ -1093,7 +1089,7 @@
 
         async function finishGame() {
             gameState.status = 'finished';
-            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+            const basePath = getRtdbBasePath();
             if (useRtdb && rtdb) {
                 await update(ref(rtdb, `${basePath}/state`), { status: 'finished' }).catch(() => {});
             } else if (useCloud && db) {
@@ -1145,7 +1141,7 @@
             myLocalScore = 0;
             lastSyncedScore = 0;
 
-            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+            const basePath = getRtdbBasePath();
             if (useRtdb && rtdb) {
                 await set(ref(rtdb, `${basePath}/state`), gameState).catch(() => {});
                 if (Object.keys(resetUpdates).length > 0) {
@@ -1183,7 +1179,7 @@
                 botUpdates[botId] = botObj;
             });
 
-            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+            const basePath = getRtdbBasePath();
             if (useRtdb && rtdb) {
                 await update(ref(rtdb, `${basePath}/players`), botUpdates).catch(() => {});
             } else if (window._localBC) {
@@ -1470,7 +1466,7 @@
             };
             playersMap[myPlayerId] = playerData;
 
-            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+            const basePath = getRtdbBasePath();
             if (useRtdb && rtdb) {
                 const pRef = ref(rtdb, `${basePath}/players/${myPlayerId}`);
                 await set(pRef, playerData).catch(() => {});
@@ -1551,7 +1547,7 @@
             const scoreToWrite = myLocalScore;
             lastSyncedScore = scoreToWrite;
 
-            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+            const basePath = getRtdbBasePath();
             if (useRtdb && rtdb) {
                 await update(ref(rtdb, `${basePath}/players/${myPlayerId}`), {
                     score: scoreToWrite,
