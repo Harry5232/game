@@ -417,114 +417,11 @@
     <!-- ===================================================================== -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, setDoc, getDoc, updateDoc, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
         import { getDatabase, ref, set, update, onValue, onDisconnect } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
 
         // ==========================================
-        // 1. 系統設定與常數定義 (第一桌到第六桌)
+        // 1. 預設 Firebase Realtime Database 設定
         // ==========================================
-        let selectedDuration = 10; // 預設 10 秒試玩版，可切換為 60 秒正式版
-        const AVATARS = ['🐶', '🐱', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐸', '🐵', '🦄', '🦖'];
-        
-        const TEAMS = {
-            t1: {
-                id: 't1',
-                name: '第一桌',
-                emoji: '1️⃣',
-                barGradient: 'from-rose-600 via-red-500 to-orange-500',
-                borderClass: 'border-rose-500/40',
-                badgeBg: 'bg-rose-500/20 text-rose-300 border border-rose-500/40',
-                btnActive: 'bg-rose-600 border-rose-400 text-white shadow-lg shadow-rose-600/30',
-                textAccent: 'text-rose-400'
-            },
-            t2: {
-                id: 't2',
-                name: '第二桌',
-                emoji: '2️⃣',
-                barGradient: 'from-blue-600 via-sky-500 to-cyan-400',
-                borderClass: 'border-sky-500/40',
-                badgeBg: 'bg-sky-500/20 text-sky-300 border border-sky-500/40',
-                btnActive: 'bg-sky-600 border-sky-400 text-white shadow-lg shadow-sky-600/30',
-                textAccent: 'text-sky-400'
-            },
-            t3: {
-                id: 't3',
-                name: '第三桌',
-                emoji: '3️⃣',
-                barGradient: 'from-amber-500 via-yellow-400 to-lime-400',
-                borderClass: 'border-amber-500/40',
-                badgeBg: 'bg-amber-500/20 text-amber-300 border border-amber-500/40',
-                btnActive: 'bg-amber-500 border-amber-300 text-slate-950 shadow-lg shadow-amber-500/30',
-                textAccent: 'text-amber-400'
-            },
-            t4: {
-                id: 't4',
-                name: '第四桌',
-                emoji: '4️⃣',
-                barGradient: 'from-emerald-600 via-green-500 to-teal-400',
-                borderClass: 'border-emerald-500/40',
-                badgeBg: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40',
-                btnActive: 'bg-emerald-600 border-emerald-400 text-white shadow-lg shadow-emerald-600/30',
-                textAccent: 'text-emerald-400'
-            },
-            t5: {
-                id: 't5',
-                name: '第五桌',
-                emoji: '5️⃣',
-                barGradient: 'from-purple-600 via-violet-500 to-fuchsia-500',
-                borderClass: 'border-purple-500/40',
-                badgeBg: 'bg-purple-500/20 text-purple-300 border border-purple-500/40',
-                btnActive: 'bg-purple-600 border-purple-400 text-white shadow-lg shadow-purple-600/30',
-                textAccent: 'text-purple-400'
-            },
-            t6: {
-                id: 't6',
-                name: '第六桌',
-                emoji: '6️⃣',
-                barGradient: 'from-pink-600 via-rose-400 to-amber-300',
-                borderClass: 'border-pink-500/40',
-                badgeBg: 'bg-pink-500/20 text-pink-300 border border-pink-500/40',
-                btnActive: 'bg-pink-600 border-pink-400 text-white shadow-lg shadow-pink-600/30',
-                textAccent: 'text-pink-400'
-            }
-        };
-
-        // 網址參數解析
-        const urlParams = new URLSearchParams(window.location.search);
-        const isLockedPlayerRole = urlParams.get('role') === 'player'; // 透過 QR Code 掃碼進來鎖定為參賽者端
-        let currentRole = isLockedPlayerRole ? 'player' : 'host';
-        let roomId = (urlParams.get('room') || '').toUpperCase();
-        if (!roomId) {
-            roomId = Math.random().toString(36).substring(2, 6).toUpperCase();
-        }
-
-        // 玩家本機狀態
-        let myPlayerId = localStorage.getItem('shake_player_id') || ('p_' + Math.random().toString(36).substring(2, 10));
-        localStorage.setItem('shake_player_id', myPlayerId);
-        let myProfile = {
-            name: localStorage.getItem('shake_player_name') || '',
-            avatar: localStorage.getItem('shake_player_avatar') || '🐶',
-            team: localStorage.getItem('shake_player_team') || 't1',
-            joined: false
-        };
-        if (!TEAMS[myProfile.team]) myProfile.team = 't1';
-
-        let myLocalScore = 0;
-        let lastSyncedScore = 0;
-        let syncTimer = null;
-
-        // 遊戲同步資料
-        let gameState = {
-            status: 'waiting', // 'waiting' | 'playing' | 'finished'
-            endTime: 0,
-            duration: selectedDuration
-        };
-        let playersMap = {};
-        let hostTimerInterval = null;
-        let playerTimerInterval = null;
-
-        // Firebase 連線狀態 (內建 game-98d70 正式專案 Realtime Database 設定)
         const DEFAULT_FIREBASE_CONFIG = {
             apiKey: "AIzaSyASSXZ3KRstyOR_vjBfLbXPk4U-zcCNuqk",
             authDomain: "game-98d70.firebaseapp.com",
@@ -532,26 +429,97 @@
             projectId: "game-98d70",
             storageBucket: "game-98d70.firebasestorage.app",
             messagingSenderId: "280721103431",
-            appId: "1:280721103431:web:4423193779fdd8d4e66f62",
-            vapidKey: "BAJHMFJy2hB1FHXUuCsX7lnbYbm2Qe-XTPHbJdKaVlGHSqjsA3SAivuiAqWKGn9Xu1ottRmxaSE2Wu7sheNmo-w"
+            appId: "1:280721103431:web:4423193779fdd8d4e66f62"
         };
 
-        let db = null;
-        let rtdb = null;
-        let auth = null;
-        let currentUser = null;
-        let useRtdb = false;
-        let useCloud = false;
-        let roomListenersUnsub = [];
-        const rawAppId = typeof __app_id !== 'undefined' ? __app_id : 'shake-battle-game';
-        // 過濾 Firebase Realtime Database 路徑禁止的字元 (".", "#", "$", "[", "]")
-        const appId = String(rawAppId).replace(/[.#$\[\]]/g, '_');
+        const STORAGE_FB_CONFIG_KEY = 'shake_battle_rtdb_config_v2';
+
+        function getActiveFirebaseConfig() {
+            try {
+                const saved = localStorage.getItem(STORAGE_FB_CONFIG_KEY);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (parsed && parsed.databaseURL) return parsed;
+                }
+            } catch (e) {}
+            return DEFAULT_FIREBASE_CONFIG;
+        }
 
         // ==========================================
-        // 2. Web Audio API 遊戲音效產生器
+        // 2. 第一桌～第六桌與頭像設定
+        // ==========================================
+        const TEAMS = [
+            { id: 't1', name: '第一桌', badge: '1️⃣', barClass: 'from-rose-500 to-red-600', textClass: 'text-rose-400', borderClass: 'border-rose-500/40', bgSoft: 'bg-rose-500/15' },
+            { id: 't2', name: '第二桌', badge: '2️⃣', barClass: 'from-sky-500 to-blue-600', textClass: 'text-sky-400', borderClass: 'border-sky-500/40', bgSoft: 'bg-sky-500/15' },
+            { id: 't3', name: '第三桌', badge: '3️⃣', barClass: 'from-amber-400 to-orange-500', textClass: 'text-amber-400', borderClass: 'border-amber-500/40', bgSoft: 'bg-amber-500/15' },
+            { id: 't4', name: '第四桌', badge: '4️⃣', barClass: 'from-emerald-400 to-teal-600', textClass: 'text-emerald-400', borderClass: 'border-emerald-500/40', bgSoft: 'bg-emerald-500/15' },
+            { id: 't5', name: '第五桌', badge: '5️⃣', barClass: 'from-purple-500 to-indigo-600', textClass: 'text-purple-400', borderClass: 'border-purple-500/40', bgSoft: 'bg-purple-500/15' },
+            { id: 't6', name: '第六桌', badge: '6️⃣', barClass: 'from-pink-500 to-fuchsia-600', textClass: 'text-pink-400', borderClass: 'border-pink-500/40', bgSoft: 'bg-pink-500/15' }
+        ];
+
+        const AVATARS = [
+            '🐶', '🐱', '🦊', '🐻', '🐼', '🐨',
+            '🐯', '🦁', '🐮', '🐷', '🐸', '🐵',
+            '🦄', '🐲', '🦖', '🐙', '🚀', '⚡'
+        ];
+
+        // ==========================================
+        // 3. 網址參數與房間狀態變數
+        // ==========================================
+        const urlParams = new URLSearchParams(window.location.search);
+        const isLockedPlayerRole = urlParams.get('role') === 'player';
+
+        function generateRoomId() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let res = '';
+            for (let i = 0; i < 4; i++) {
+                res += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            return res;
+        }
+
+        let roomId = (urlParams.get('room') || sessionStorage.getItem('shake_room_id') || generateRoomId()).toUpperCase();
+        sessionStorage.setItem('shake_room_id', roomId);
+
+        function getOrCreatePlayerId() {
+            let pid = sessionStorage.getItem('shake_player_id');
+            if (!pid) {
+                pid = 'p_' + Math.random().toString(36).substring(2, 10) + '_' + Date.now().toString(36);
+                sessionStorage.setItem('shake_player_id', pid);
+            }
+            return pid;
+        }
+
+        const myPlayerId = getOrCreatePlayerId();
+        let selectedAvatar = AVATARS[0];
+        let selectedTeamId = TEAMS[0].id;
+        let hasJoinedRoom = false;
+
+        let selectedDuration = 10; // 預設 10 秒試玩版，可切換 60 秒正式版
+        let gameState = { status: 'waiting', endTime: 0, duration: 10 };
+        let playersMap = {};
+
+        let myLocalScore = 0;
+        let lastSyncedScore = 0;
+        let syncTimer = null;
+        let timerInterval = null;
+        let isCountdownRunning = false;
+
+        // Firebase Realtime Database 實例
+        let rtdb = null;
+        let useRtdb = false;
+        let roomListenersUnsub = [];
+
+        function getRtdbBasePath() {
+            const cleanRoom = roomId.replace(/[^a-zA-Z0-9_-]/g, '_');
+            return `shake_rooms/${cleanRoom}`;
+        }
+
+        // ==========================================
+        // 4. Web Audio API 音效與提示工具
         // ==========================================
         let audioCtx = null;
-        function playTone(freq, type = 'sine', duration = 0.12, vol = 0.15) {
+        function playTone(freq, type = 'sine', duration = 0.12, volume = 0.15) {
             try {
                 if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
                 if (audioCtx.state === 'suspended') audioCtx.resume();
@@ -559,7 +527,7 @@
                 const gain = audioCtx.createGain();
                 osc.type = type;
                 osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-                gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+                gain.gain.setValueAtTime(volume, audioCtx.currentTime);
                 gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
                 osc.connect(gain);
                 gain.connect(audioCtx.destination);
@@ -568,216 +536,72 @@
             } catch (e) {}
         }
 
-        function playShakeSound() {
-            playTone(520 + Math.random() * 260, 'triangle', 0.08, 0.12);
-        }
-
-        function playCountdownBeep(isGo = false) {
-            if (isGo) {
-                playTone(880, 'square', 0.35, 0.22);
-            } else {
-                playTone(440, 'sine', 0.18, 0.18);
-            }
-        }
-
-        function playVictoryFanfare() {
-            const notes = [523.25, 659.25, 783.99, 1046.50];
-            notes.forEach((n, idx) => {
-                setTimeout(() => playTone(n, 'triangle', 0.3, 0.2), idx * 140);
-            });
-        }
-
-        // ==========================================
-        // 3. Toast 訊息提示
-        // ==========================================
         function showToast(msg, type = 'info') {
             const container = document.getElementById('toast-container');
             if (!container) return;
             const el = document.createElement('div');
             const colors = {
-                info: 'bg-slate-800 border-indigo-500 text-white',
-                success: 'bg-emerald-900/95 border-emerald-400 text-emerald-100',
-                warning: 'bg-amber-900/95 border-amber-400 text-amber-100'
+                info: 'bg-slate-800/95 border-indigo-500/50 text-white',
+                success: 'bg-emerald-900/95 border-emerald-400/60 text-emerald-100',
+                warning: 'bg-amber-900/95 border-amber-400/60 text-amber-100'
             };
-            el.className = `px-4 py-3 rounded-2xl border shadow-2xl text-sm font-bold text-center transition-all duration-300 ${colors[type] || colors.info}`;
+            el.className = `${colors[type] || colors.info} border px-4 py-2.5 rounded-2xl shadow-xl text-xs md:text-sm font-bold text-center backdrop-blur-md transition-all duration-300`;
             el.textContent = msg;
             container.appendChild(el);
             setTimeout(() => {
                 el.style.opacity = '0';
-                el.style.transform = 'translateY(-10px)';
+                el.style.transform = 'translateY(-8px)';
                 setTimeout(() => el.remove(), 300);
-            }, 2800);
+            }, 2600);
         }
 
-        // ==========================================
-        // 4. QR Code 生成與網址智慧解析
-        // ==========================================
-        function getDefaultBaseUrl() {
-            const href = window.location.href;
-            const protocol = window.location.protocol;
-            const host = window.location.host;
-            const isInvalidPreview =
-                !href.startsWith('http') ||
-                protocol === 'blob:' ||
-                protocol === 'file:' ||
-                href.includes('about:srcdoc') ||
-                !host;
-
-            if (isInvalidPreview) {
-                return '';
-            }
-            return href.split('?')[0];
-        }
-
-        function buildJoinUrl(customBase = '') {
-            let base = (customBase || '').trim();
-            if (!base) {
-                base = getDefaultBaseUrl();
-            }
-            if (!base) {
-                // 預覽沙盒未填寫正式網址時，產生附帶房號的安全可掃描展示連結
-                return `https://shake-battle.app/join?room=${roomId}&role=player`;
-            }
-            if (!/^https?:\/\//i.test(base)) {
-                base = 'https://' + base;
-            }
-            try {
-                const urlObj = new URL(base);
-                urlObj.searchParams.set('room', roomId);
-                urlObj.searchParams.set('role', 'player');
-                return urlObj.toString();
-            } catch (e) {
-                const cleanBase = base.split('?')[0];
-                return `${cleanBase}?room=${roomId}&role=player`;
-            }
-        }
-
-        function renderQRCode(targetUrl) {
-            const canvas = document.getElementById('qr-canvas');
-            const fallbackImg = document.getElementById('qr-fallback-img');
-            if (!canvas) return;
-
-            try {
-                if (typeof QRious !== 'undefined') {
-                    new QRious({
-                        element: canvas,
-                        value: targetUrl,
-                        size: 240,
-                        level: 'M',
-                        background: '#ffffff',
-                        foreground: '#0f172a'
-                    });
-                    canvas.classList.remove('hidden');
-                    if (fallbackImg) fallbackImg.classList.add('hidden');
-                } else {
-                    throw new Error('QRious not loaded');
-                }
-            } catch (err) {
-                if (fallbackImg) {
-                    fallbackImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(targetUrl)}`;
-                    fallbackImg.classList.remove('hidden');
-                    canvas.classList.add('hidden');
-                }
-            }
-        }
-
-        function updateQRCodeDisplay() {
-            const inputEl = document.getElementById('custom-base-url');
-            const envBanner = document.getElementById('env-status-banner');
-            const resetBtn = document.getElementById('btn-reset-url');
-            if (!inputEl) return;
-
-            const defaultUrl = getDefaultBaseUrl();
-            const customVal = inputEl.value.trim();
-            const finalUrl = buildJoinUrl(customVal);
-
-            renderQRCode(finalUrl);
-
-            if (customVal) {
-                if (resetBtn) resetBtn.classList.remove('hidden');
-                if (envBanner) {
-                    envBanner.className = 'text-[11px] leading-relaxed rounded-xl p-2.5 bg-indigo-500/15 border border-indigo-500/40 text-indigo-200';
-                    envBanner.textContent = '🔗 已套用自訂正式網址，手機掃描 QR Code 即可直接進入房間！';
-                }
-            } else if (!defaultUrl) {
-                if (resetBtn) resetBtn.classList.add('hidden');
-                if (envBanner) {
-                    envBanner.className = 'text-[11px] leading-relaxed rounded-xl p-2.5 bg-amber-500/15 border border-amber-500/40 text-amber-200';
-                    envBanner.textContent = '💡 目前為預覽環境：請將此 HTML 部署至網站（或貼上網址於下方）即可產生現場掃描 QR Code！';
-                }
-            } else {
-                if (resetBtn) resetBtn.classList.add('hidden');
-                if (envBanner) {
-                    envBanner.className = 'text-[11px] leading-relaxed rounded-xl p-2.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-200';
-                    envBanner.textContent = '✅ 已自動鎖定正式網頁網址，手機掃描 QR Code 即可連線加入！';
-                }
-            }
-        }
-
-        // ==========================================
-        // 5. Firebase Realtime Database 初始化與連線
-        // ==========================================
-        function getActiveFirebaseConfig() {
-            const saved = localStorage.getItem('shake_custom_fb_config');
-            if (saved) {
-                try {
-                    const parsed = JSON.parse(saved);
-                    if (parsed && parsed.apiKey && parsed.databaseURL) {
-                        return parsed;
-                    }
-                } catch (e) {}
-            }
-            // 預設直接使用您原本設定的 game-98d70 Firebase Realtime Database
-            return DEFAULT_FIREBASE_CONFIG;
-        }
-
-        function getRtdbBasePath() {
-            // 使用標準且簡潔的房間路徑，確保在 Firebase Realtime Database 預設規則下順暢讀寫
-            return `shake_rooms/${roomId}`;
-        }
-
-        function updateConnectionBadge(status, label) {
+        function updateConnectionBadge(mode, text) {
             const dot = document.getElementById('rtdb-dot');
-            const text = document.getElementById('rtdb-status-text');
+            const statusText = document.getElementById('rtdb-status-text');
             const hostBadge = document.getElementById('host-mode-badge');
-            if (!dot || !text) return;
-
-            if (status === 'rtdb') {
-                dot.className = 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]';
-                text.textContent = label || 'Realtime DB 已連線';
-                if (hostBadge) {
-                    hostBadge.textContent = '⚡ Realtime DB 毫秒同步中';
-                    hostBadge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
-                }
-            } else if (status === 'cloud') {
-                dot.className = 'w-2 h-2 rounded-full bg-sky-400';
-                text.textContent = label || '雲端備援已連線';
-            } else {
-                dot.className = 'w-2 h-2 rounded-full bg-amber-400';
-                text.textContent = label || '本機單機模式';
+            if (dot) {
+                dot.className = mode === 'rtdb'
+                    ? 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]'
+                    : 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+            }
+            if (statusText) statusText.textContent = text;
+            if (hostBadge) {
+                hostBadge.textContent = mode === 'rtdb' ? '⚡ Realtime DB 已連線' : '📡 連線準備中';
             }
         }
 
+        // ==========================================
+        // 5. 初始化 Firebase Realtime Database
+        // ==========================================
         async function initFirebase() {
+            roomListenersUnsub.forEach(unsub => {
+                try { if (typeof unsub === 'function') unsub(); } catch (e) {}
+            });
+            roomListenersUnsub = [];
+
             try {
                 const cfg = getActiveFirebaseConfig();
-                const app = initializeApp(cfg, 'shakeApp_' + Date.now());
-
-                // 直接初始化您原本的 Firebase Realtime Database
-                if (cfg.databaseURL) {
-                    rtdb = getDatabase(app);
-                    useRtdb = true;
-                    updateConnectionBadge('rtdb', `Realtime DB 已連線 (${cfg.projectId || 'game-98d70'})`);
-                } else {
-                    db = getFirestore(app);
-                    useCloud = true;
-                    updateConnectionBadge('cloud', 'Firestore 雲端同步');
+                if (!cfg || !cfg.databaseURL) {
+                    throw new Error('Missing databaseURL');
                 }
+                const app = initializeApp(cfg, 'shakeApp_' + Date.now());
+                rtdb = getDatabase(app);
+                useRtdb = true;
+
+                // 監聽 Realtime Database 真實連線狀態 (.info/connected)
+                const connectedRef = ref(rtdb, '.info/connected');
+                const unsubConn = onValue(connectedRef, (snap) => {
+                    if (snap.val() === true) {
+                        updateConnectionBadge('rtdb', `Realtime DB 已連線 (${cfg.projectId || 'game-98d70'})`);
+                    } else {
+                        updateConnectionBadge('local', '正在連線至 Realtime DB...');
+                    }
+                });
+                roomListenersUnsub.push(unsubConn);
             } catch (err) {
                 console.warn('Firebase init fallback to local:', err);
                 useRtdb = false;
-                useCloud = false;
-                updateConnectionBadge('local', '本機模擬模式');
+                updateConnectionBadge('local', '本機單機模式');
             }
             subscribeRoomData();
         }
@@ -786,12 +610,6 @@
         // 6. 訂閱房間狀態與六桌玩家即時分數
         // ==========================================
         function subscribeRoomData() {
-            // 清理舊監聽器
-            roomListenersUnsub.forEach(unsub => {
-                try { if (typeof unsub === 'function') unsub(); } catch (e) {}
-            });
-            roomListenersUnsub = [];
-
             const basePath = getRtdbBasePath();
 
             if (useRtdb && rtdb) {
@@ -814,6 +632,8 @@
                     }
 
                     if (prevStatus !== 'playing' && gameState.status === 'playing') {
+                        myLocalScore = 0;
+                        lastSyncedScore = 0;
                         onGameStarted();
                     } else if (prevStatus === 'playing' && gameState.status === 'finished') {
                         flushPlayerScoreToDB(true);
@@ -863,49 +683,27 @@
                     if (gameState.status === 'finished' && resultModal && !resultModal.classList.contains('hidden')) {
                         showResultModal();
                     }
-                });
-
-                roomListenersUnsub.push(unsubState, unsubPlayers);
-            } else if (useCloud && db) {
-                const stateDocRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_room_${roomId}`, 'state');
-                const playersColRef = collection(db, 'artifacts', appId, 'public', 'data', `shake_room_${roomId}_players`);
-
-                const unsubState = onSnapshot(stateDocRef, (snap) => {
-                    const data = snap.exists() ? snap.data() : { status: 'waiting', endTime: 0, duration: selectedDuration };
-                    const prevStatus = gameState.status;
-                    gameState = {
-                        status: data.status || 'waiting',
-                        endTime: data.endTime || 0,
-                        duration: data.duration || selectedDuration
-                    };
-                    if (prevStatus !== 'playing' && gameState.status === 'playing') onGameStarted();
-                    if (prevStatus === 'playing' && gameState.status === 'finished') onGameFinished();
-                    renderHostBoard();
-                    renderPlayerGameState();
-                });
-
-                const unsubPlayers = onSnapshot(playersColRef, (snap) => {
-                    const map = {};
-                    snap.forEach(d => { map[d.id] = d.data(); });
-                    playersMap = map;
-                    renderHostBoard();
-                    renderPlayerGameState();
-                    const resultModal = document.getElementById('result-modal');
-                    if (gameState.status === 'finished' && resultModal && !resultModal.classList.contains('hidden')) {
-                        showResultModal();
-                    }
+                }, (error) => {
+                    console.error('Realtime DB players read error:', error);
                 });
 
                 roomListenersUnsub.push(unsubState, unsubPlayers);
             } else {
-                // 本機單機模式：使用 BroadcastChannel 支援同瀏覽器多分頁即時同步
                 const bc = new BroadcastChannel(`shake_local_${roomId}`);
                 bc.onmessage = (ev) => {
                     if (ev.data.type === 'state') {
                         const prevStatus = gameState.status;
                         gameState = ev.data.payload;
-                        if (prevStatus !== 'playing' && gameState.status === 'playing') onGameStarted();
+                        if (prevStatus !== 'playing' && gameState.status === 'playing') {
+                            myLocalScore = 0;
+                            lastSyncedScore = 0;
+                            onGameStarted();
+                        }
                         if (prevStatus === 'playing' && gameState.status === 'finished') onGameFinished();
+                        if (gameState.status === 'waiting') {
+                            myLocalScore = 0;
+                            lastSyncedScore = 0;
+                        }
                     } else if (ev.data.type === 'players') {
                         playersMap = ev.data.payload;
                     }
@@ -935,9 +733,6 @@
             const basePath = getRtdbBasePath();
             if (useRtdb && rtdb) {
                 update(ref(rtdb, `${basePath}/state`), { duration: seconds }).catch(() => {});
-            } else if (useCloud && db) {
-                const stateRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_room_${roomId}`, 'state');
-                setDoc(stateRef, { status: gameState.status, endTime: 0, duration: seconds }, { merge: true }).catch(() => {});
             } else if (window._localBC) {
                 window._localBC.postMessage({ type: 'state', payload: gameState });
             }
@@ -947,68 +742,76 @@
             const btn10 = document.getElementById('btn-mode-10s');
             const btn60 = document.getElementById('btn-mode-60s');
             const btnStart = document.getElementById('btn-start-game');
-            if (!btn10 || !btn60 || !btnStart) return;
+            const timerEl = document.getElementById('host-timer');
+            if (!btn10 || !btn60) return;
 
             if (selectedDuration === 10) {
                 btn10.className = 'px-3 py-1.5 rounded-lg text-xs md:text-sm font-black transition bg-amber-500 text-slate-950 shadow';
                 btn60.className = 'px-3 py-1.5 rounded-lg text-xs md:text-sm font-bold text-slate-400 hover:text-white transition';
-                btnStart.textContent = '🚀 開始 10 秒試玩';
+                if (btnStart) btnStart.textContent = '🚀 開始 10 秒試玩';
+                if (timerEl && gameState.status === 'waiting') timerEl.textContent = '10.0';
             } else {
                 btn60.className = 'px-3 py-1.5 rounded-lg text-xs md:text-sm font-black transition bg-rose-500 text-white shadow';
                 btn10.className = 'px-3 py-1.5 rounded-lg text-xs md:text-sm font-bold text-slate-400 hover:text-white transition';
-                btnStart.textContent = '🔥 開始 60 秒正式賽';
+                if (btnStart) btnStart.textContent = '🚀 開始 60 秒正式賽';
+                if (timerEl && gameState.status === 'waiting') timerEl.textContent = '60.0';
             }
         }
 
-        function triggerCountdownAndStart() {
-            if (gameState.status === 'playing') return;
+        function startCountdownAndGame() {
+            if (isCountdownRunning || gameState.status === 'playing') return;
+            isCountdownRunning = true;
+
             const overlay = document.getElementById('countdown-overlay');
             const numEl = document.getElementById('countdown-number');
             overlay.classList.remove('hidden');
 
-            let step = 3;
-            const runStep = () => {
+            const steps = ['3', '2', '1', 'GO!'];
+            let idx = 0;
+
+            function stepTick() {
+                numEl.textContent = steps[idx];
                 numEl.classList.remove('animate-pop-in');
-                void numEl.offsetWidth; // 觸發重繪重啟動畫
+                void numEl.offsetWidth;
                 numEl.classList.add('animate-pop-in');
 
-                if (step > 0) {
-                    numEl.textContent = step;
-                    playCountdownBeep(false);
-                    step--;
-                    setTimeout(runStep, 850);
+                if (idx < 3) {
+                    playTone(520, 'triangle', 0.18, 0.2);
                 } else {
-                    numEl.textContent = 'GO!';
-                    playCountdownBeep(true);
+                    playTone(880, 'square', 0.35, 0.25);
+                }
+
+                idx++;
+                if (idx < steps.length) {
+                    setTimeout(stepTick, 850);
+                } else {
                     setTimeout(() => {
                         overlay.classList.add('hidden');
+                        isCountdownRunning = false;
                         startGame();
-                    }, 600);
+                    }, 550);
                 }
-            };
-            runStep();
+            }
+            stepTick();
         }
 
         async function startGame() {
-            const endTime = Date.now() + selectedDuration * 1000;
-            gameState = {
-                status: 'playing',
-                endTime: endTime,
-                duration: selectedDuration
-            };
-
-            // 開賽時將所有玩家分數歸零並清除未送出的同步計時器
             if (syncTimer) {
                 clearTimeout(syncTimer);
                 syncTimer = null;
             }
+            myLocalScore = 0;
+            lastSyncedScore = 0;
+
+            const durationMs = selectedDuration * 1000;
+            const endTime = Date.now() + durationMs;
+            gameState = { status: 'playing', endTime: endTime, duration: selectedDuration };
+
             const resetUpdates = {};
             Object.keys(playersMap).forEach(pid => {
                 playersMap[pid].score = 0;
                 resetUpdates[`${pid}/score`] = 0;
             });
-            myLocalScore = 0;
-            lastSyncedScore = 0;
 
             const basePath = getRtdbBasePath();
             if (useRtdb && rtdb) {
@@ -1016,9 +819,6 @@
                 if (Object.keys(resetUpdates).length > 0) {
                     await update(ref(rtdb, `${basePath}/players`), resetUpdates).catch(() => {});
                 }
-            } else if (useCloud && db) {
-                const stateRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_room_${roomId}`, 'state');
-                await setDoc(stateRef, gameState).catch(() => {});
             } else if (window._localBC) {
                 window._localBC.postMessage({ type: 'state', payload: gameState });
                 window._localBC.postMessage({ type: 'players', payload: playersMap });
@@ -1030,61 +830,44 @@
         }
 
         function onGameStarted() {
-            if (syncTimer) {
-                clearTimeout(syncTimer);
-                syncTimer = null;
-            }
-            if (hostTimerInterval) clearInterval(hostTimerInterval);
-            let lastWholeSecond = Math.ceil((gameState.endTime - Date.now()) / 1000);
+            document.getElementById('result-modal')?.classList.add('hidden');
+            startTimerLoop();
+            startBotSimulationIfNeeded();
+        }
 
-            hostTimerInterval = setInterval(async () => {
+        function startTimerLoop() {
+            if (timerInterval) clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                if (gameState.status !== 'playing') {
+                    clearInterval(timerInterval);
+                    return;
+                }
                 const remainingMs = Math.max(0, gameState.endTime - Date.now());
-                const secFloat = remainingMs / 1000;
+                const secStr = (remainingMs / 1000).toFixed(1);
                 const timerEl = document.getElementById('host-timer');
                 if (timerEl) {
-                    timerEl.textContent = secFloat.toFixed(1);
-                    if (secFloat <= 5 && secFloat > 0) {
-                        timerEl.classList.add('text-rose-500', 'animate-pulse');
+                    timerEl.textContent = secStr;
+                    if (remainingMs <= 5000 && remainingMs > 0) {
+                        timerEl.classList.add('text-rose-500');
+                        timerEl.classList.remove('text-amber-400');
                     } else {
-                        timerEl.classList.remove('text-rose-500', 'animate-pulse');
-                    }
-                }
-
-                // 最後 5 秒提示音
-                const currentWhole = Math.ceil(secFloat);
-                if (currentWhole <= 5 && currentWhole > 0 && currentWhole < lastWholeSecond) {
-                    playTone(660, 'sine', 0.1, 0.12);
-                }
-                lastWholeSecond = currentWhole;
-
-                // 單機模擬機器人自動搖晃
-                if (gameState.status === 'playing') {
-                    let botChanged = false;
-                    Object.keys(playersMap).forEach(pid => {
-                        if (playersMap[pid].isBot) {
-                            playersMap[pid].score = (playersMap[pid].score || 0) + Math.floor(Math.random() * 4);
-                            botChanged = true;
-                        }
-                    });
-                    if (botChanged) {
-                        if (useRtdb && rtdb) {
-                            const botUpdates = {};
-                            Object.keys(playersMap).forEach(pid => {
-                                if (playersMap[pid].isBot) botUpdates[`${pid}/score`] = playersMap[pid].score;
-                            });
-                            update(ref(rtdb, `${getRtdbBasePath()}/players`), botUpdates).catch(() => {});
-                        }
-                        renderHostBoard();
+                        timerEl.classList.remove('text-rose-500');
+                        timerEl.classList.add('text-amber-400');
                     }
                 }
 
                 if (remainingMs <= 0) {
-                    clearInterval(hostTimerInterval);
-                    if (currentRole === 'host' && gameState.status === 'playing') {
-                        await finishGame();
+                    clearInterval(timerInterval);
+                    if (!isLockedPlayerRole && !document.getElementById('host-view').classList.contains('hidden')) {
+                        finishGame();
+                    } else {
+                        gameState.status = 'finished';
+                        flushPlayerScoreToDB(true);
+                        onGameFinished();
+                        renderPlayerGameState();
                     }
                 }
-            }, 100);
+            }, 80);
         }
 
         async function finishGame() {
@@ -1092,9 +875,6 @@
             const basePath = getRtdbBasePath();
             if (useRtdb && rtdb) {
                 await update(ref(rtdb, `${basePath}/state`), { status: 'finished' }).catch(() => {});
-            } else if (useCloud && db) {
-                const stateRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_room_${roomId}`, 'state');
-                await updateDoc(stateRef, { status: 'finished' }).catch(() => {});
             } else if (window._localBC) {
                 window._localBC.postMessage({ type: 'state', payload: gameState });
             }
@@ -1104,42 +884,33 @@
         }
 
         function onGameFinished() {
-            if (hostTimerInterval) clearInterval(hostTimerInterval);
-            // 確保結束瞬間立即執行最後一次分數寫入
-            flushPlayerScoreToDB(true);
-            playVictoryFanfare();
-            if (currentRole === 'host') {
-                // 預留 350ms 緩衝等待所有手機端最後一筆搖晃封包抵達資料庫後，再彈出最終排行榜，確保零誤差
+            playTone(660, 'triangle', 0.15, 0.25);
+            setTimeout(() => playTone(880, 'triangle', 0.35, 0.3), 160);
+            const timerEl = document.getElementById('host-timer');
+            if (timerEl) timerEl.textContent = '0.0';
+
+            if (!isLockedPlayerRole && !document.getElementById('host-view').classList.contains('hidden')) {
                 setTimeout(() => {
-                    if (gameState.status === 'finished') {
-                        renderHostBoard();
-                        showResultModal();
-                    }
+                    showResultModal();
                 }, 350);
             }
         }
 
         async function resetGame() {
-            if (hostTimerInterval) clearInterval(hostTimerInterval);
+            if (timerInterval) clearInterval(timerInterval);
             if (syncTimer) {
                 clearTimeout(syncTimer);
                 syncTimer = null;
             }
-            document.getElementById('result-modal').classList.add('hidden');
-
-            gameState = {
-                status: 'waiting',
-                endTime: 0,
-                duration: selectedDuration
-            };
+            myLocalScore = 0;
+            lastSyncedScore = 0;
+            gameState = { status: 'waiting', endTime: 0, duration: selectedDuration };
 
             const resetUpdates = {};
             Object.keys(playersMap).forEach(pid => {
                 playersMap[pid].score = 0;
                 resetUpdates[`${pid}/score`] = 0;
             });
-            myLocalScore = 0;
-            lastSyncedScore = 0;
 
             const basePath = getRtdbBasePath();
             if (useRtdb && rtdb) {
@@ -1147,9 +918,6 @@
                 if (Object.keys(resetUpdates).length > 0) {
                     await update(ref(rtdb, `${basePath}/players`), resetUpdates).catch(() => {});
                 }
-            } else if (useCloud && db) {
-                const stateRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_room_${roomId}`, 'state');
-                await setDoc(stateRef, gameState).catch(() => {});
             } else if (window._localBC) {
                 window._localBC.postMessage({ type: 'state', payload: gameState });
                 window._localBC.postMessage({ type: 'players', payload: playersMap });
@@ -1160,174 +928,169 @@
             showToast('🔄 已重置房間，QR Code 已重新開放掃描！', 'info');
         }
 
+        // 模擬機器人（六桌各加一位測試玩家）
+        let botInterval = null;
         async function addTestBots() {
-            const teamKeys = Object.keys(TEAMS);
-            const botNames = ['閃電豹', '搖擺熊', '極速狐', '旋風獅', '火箭兔', '大力猩'];
-            const botUpdates = {};
-
-            teamKeys.forEach((tKey, idx) => {
-                const botId = `bot_${tKey}_${Math.floor(Math.random() * 900 + 100)}`;
+            const botNames = ['一桌閃電', '二桌旋風', '三桌戰神', '四桌火箭', '五桌霸王', '六桌流星'];
+            const botAvatars = ['🐯', '🦊', '🦁', '🐼', '🦄', '🐲'];
+            const updates = {};
+            TEAMS.forEach((t, idx) => {
+                const bid = `bot_${t.id}`;
                 const botObj = {
-                    name: `${botNames[idx]}`,
-                    avatar: AVATARS[(idx * 2) % AVATARS.length],
-                    team: tKey,
+                    id: bid,
+                    name: botNames[idx],
+                    avatar: botAvatars[idx],
+                    teamId: t.id,
                     score: 0,
                     isBot: true,
                     updatedAt: Date.now()
                 };
-                playersMap[botId] = botObj;
-                botUpdates[botId] = botObj;
+                playersMap[bid] = botObj;
+                updates[bid] = botObj;
             });
 
             const basePath = getRtdbBasePath();
             if (useRtdb && rtdb) {
-                await update(ref(rtdb, `${basePath}/players`), botUpdates).catch(() => {});
+                await update(ref(rtdb, `${basePath}/players`), updates).catch(() => {});
             } else if (window._localBC) {
                 window._localBC.postMessage({ type: 'players', payload: playersMap });
             }
+
             renderHostBoard();
-            showToast('🤖 已為第一桌～第六桌各加入 1 位測試機器人！', 'success');
+            showToast('🤖 已在第一桌～第六桌各加入 1 位測試機器人！', 'success');
+        }
+
+        function startBotSimulationIfNeeded() {
+            if (botInterval) clearInterval(botInterval);
+            botInterval = setInterval(() => {
+                if (gameState.status !== 'playing') {
+                    clearInterval(botInterval);
+                    return;
+                }
+                const botKeys = Object.keys(playersMap).filter(k => playersMap[k]?.isBot);
+                if (botKeys.length === 0) return;
+
+                const updates = {};
+                botKeys.forEach(bk => {
+                    const inc = Math.floor(Math.random() * 4) + 1;
+                    playersMap[bk].score = (Number(playersMap[bk].score) || 0) + inc;
+                    updates[`${bk}/score`] = playersMap[bk].score;
+                });
+
+                const basePath = getRtdbBasePath();
+                if (useRtdb && rtdb) {
+                    update(ref(rtdb, `${basePath}/players`), updates).catch(() => {});
+                } else if (window._localBC) {
+                    window._localBC.postMessage({ type: 'players', payload: playersMap });
+                }
+                renderHostBoard();
+            }, 400);
         }
 
         // ==========================================
-        // 8. 投影布幕渲染引擎 (第一桌～第六桌動態長條圖 + 放大桌員)
+        // 8. 計算各桌統計與渲染投影布幕長條圖看板
         // ==========================================
         function computeTeamStats() {
-            const stats = {};
-            Object.keys(TEAMS).forEach(tKey => {
-                stats[tKey] = {
-                    ...TEAMS[tKey],
-                    totalScore: 0,
-                    members: []
+            const stats = TEAMS.map(team => {
+                const members = Object.values(playersMap)
+                    .filter(p => p && p.teamId === team.id)
+                    .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0));
+                const totalScore = members.reduce((sum, m) => sum + (Number(m.score) || 0), 0);
+                return {
+                    ...team,
+                    members,
+                    totalScore
                 };
             });
 
-            Object.entries(playersMap).forEach(([pid, p]) => {
-                const tKey = TEAMS[p.team] ? p.team : 't1';
-                const sc = Number(p.score) || 0;
-                stats[tKey].totalScore += sc;
-                stats[tKey].members.push({ id: pid, ...p, score: sc });
+            const sortedByScore = [...stats].sort((a, b) => b.totalScore - a.totalScore);
+            const maxScore = Math.max(10, ...stats.map(s => s.totalScore));
+
+            stats.forEach(s => {
+                if (s.totalScore <= 0) {
+                    s.rank = 0;
+                } else {
+                    s.rank = sortedByScore.findIndex(item => item.totalScore === s.totalScore) + 1;
+                }
+                s.pct = Math.min(100, Math.round((s.totalScore / maxScore) * 100));
             });
 
-            // 每桌內部依個人分數由高到低排序
-            Object.values(stats).forEach(team => {
-                team.members.sort((a, b) => b.score - a.score);
-            });
-
-            // 計算六桌即時排名 (依總分)
-            const sortedTeams = Object.values(stats).sort((a, b) => b.totalScore - a.totalScore);
-            const rankMap = {};
-            sortedTeams.forEach((t, idx) => {
-                rankMap[t.id] = t.totalScore > 0 ? idx + 1 : null;
-            });
-
-            const maxScore = Math.max(50, ...sortedTeams.map(t => t.totalScore));
-            return { stats, sortedTeams, rankMap, maxScore };
+            return { stats, sortedByScore, maxScore };
         }
 
         function renderHostBoard() {
+            const boardEl = document.getElementById('teams-board');
+            const qrPanel = document.getElementById('qr-join-panel');
             const btnStart = document.getElementById('btn-start-game');
             const btnReset = document.getElementById('btn-reset-game');
-            const durationSelector = document.getElementById('duration-selector');
-            const timerEl = document.getElementById('host-timer');
+            const durationSel = document.getElementById('duration-selector');
             const totalPlayersEl = document.getElementById('host-total-players');
-            const qrPanel = document.getElementById('qr-join-panel');
-            const boardEl = document.getElementById('teams-board');
+            const timerEl = document.getElementById('host-timer');
             if (!boardEl) return;
 
-            const totalPlayers = Object.keys(playersMap).length;
-            if (totalPlayersEl) totalPlayersEl.textContent = totalPlayers;
+            const allPlayers = Object.values(playersMap);
+            if (totalPlayersEl) totalPlayersEl.textContent = allPlayers.length;
 
-            // 控制按鈕與版面顯示狀態切換 (開賽後隱藏 QR Code，計數看板全寬放大)
+            // 控制 QR Code 顯示與版面寬度（開賽後隱藏 QR Code，長條圖放大為全寬 3 欄）
             if (gameState.status === 'waiting') {
-                if (btnStart) btnStart.classList.remove('hidden');
-                if (btnReset) btnReset.classList.add('hidden');
-                if (durationSelector) durationSelector.classList.remove('hidden');
-                if (timerEl) {
-                    timerEl.textContent = (gameState.duration || selectedDuration).toFixed(1);
-                    timerEl.classList.remove('text-rose-500', 'animate-pulse');
-                }
-                if (qrPanel) qrPanel.classList.remove('hidden');
-                boardEl.classList.remove('lg:col-span-12', 'lg:grid-cols-3');
-                boardEl.classList.add('lg:col-span-8', 'md:grid-cols-2');
-            } else if (gameState.status === 'playing') {
-                if (btnStart) btnStart.classList.add('hidden');
-                if (btnReset) btnReset.classList.remove('hidden');
-                if (durationSelector) durationSelector.classList.add('hidden');
-                if (qrPanel) qrPanel.classList.add('hidden');
-                boardEl.classList.remove('lg:col-span-8', 'md:grid-cols-2');
-                boardEl.classList.add('lg:col-span-12', 'lg:grid-cols-3');
-            } else if (gameState.status === 'finished') {
-                if (btnStart) btnStart.classList.add('hidden');
-                if (btnReset) btnReset.classList.remove('hidden');
-                if (durationSelector) durationSelector.classList.remove('hidden');
-                if (timerEl) {
-                    timerEl.textContent = '0.0';
-                    timerEl.classList.remove('text-rose-500', 'animate-pulse');
-                }
-                if (qrPanel) qrPanel.classList.add('hidden');
-                boardEl.classList.remove('lg:col-span-8', 'md:grid-cols-2');
-                boardEl.classList.add('lg:col-span-12', 'lg:grid-cols-3');
+                qrPanel?.classList.remove('hidden');
+                boardEl.className = 'lg:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-4 content-start';
+                btnStart?.classList.remove('hidden');
+                btnReset?.classList.add('hidden');
+                durationSel?.classList.remove('opacity-50', 'pointer-events-none');
+                if (timerEl) timerEl.textContent = selectedDuration.toFixed(1);
+            } else {
+                qrPanel?.classList.add('hidden');
+                boardEl.className = 'lg:col-span-12 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 content-start';
+                btnStart?.classList.add('hidden');
+                btnReset?.classList.remove('hidden');
+                durationSel?.classList.add('opacity-50', 'pointer-events-none');
             }
 
-            const { stats, rankMap, maxScore } = computeTeamStats();
+            const { stats } = computeTeamStats();
 
-            // 渲染第一桌到第六桌卡片
-            boardEl.innerHTML = Object.keys(TEAMS).map(tKey => {
-                const team = stats[tKey];
-                const rank = rankMap[tKey];
-                const pct = Math.min(100, Math.round((team.totalScore / maxScore) * 100));
+            boardEl.innerHTML = stats.map(team => {
+                let rankBadge = '';
+                if (team.rank === 1) rankBadge = `<span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black text-xs shadow">👑 第 1 名</span>`;
+                else if (team.rank === 2) rankBadge = `<span class="px-2.5 py-0.5 rounded-full bg-slate-300 text-slate-900 font-black text-xs">🥈 第 2 名</span>`;
+                else if (team.rank === 3) rankBadge = `<span class="px-2.5 py-0.5 rounded-full bg-amber-700 text-amber-100 font-black text-xs">🥉 第 3 名</span>`;
 
-                let rankBadgeHtml = '';
-                if (rank === 1) {
-                    rankBadgeHtml = `<span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black text-xs shadow">👑 第1名</span>`;
-                } else if (rank === 2) {
-                    rankBadgeHtml = `<span class="px-2.5 py-0.5 rounded-full bg-slate-300 text-slate-900 font-black text-xs">🥈 第2名</span>`;
-                } else if (rank === 3) {
-                    rankBadgeHtml = `<span class="px-2.5 py-0.5 rounded-full bg-amber-700 text-amber-100 font-black text-xs">🥉 第3名</span>`;
-                }
-
-                // 放大顯示每一桌的成員頭像、名稱與個人分數
-                const membersHtml = team.members.length > 0
-                    ? team.members.map((m, idx) => `
-                        <div class="flex items-center gap-2 bg-slate-950/90 border ${idx === 0 && m.score > 0 ? 'border-amber-400/60 shadow-sm shadow-amber-400/10' : 'border-slate-800'} rounded-2xl px-3 py-1.5">
+                const membersHtml = team.members.length === 0
+                    ? `<div class="text-xs text-slate-500 italic py-3">尚無同桌成員加入...</div>`
+                    : team.members.map(m => `
+                        <div class="flex items-center gap-2 bg-slate-950/90 border border-slate-800 px-3 py-1.5 rounded-2xl shadow-sm">
                             <span class="text-2xl md:text-3xl leading-none">${m.avatar || '🐶'}</span>
-                            <span class="text-sm md:text-base font-bold text-slate-100 truncate max-w-[96px]">${escapeHtml(m.name || '玩家')}</span>
-                            <span class="text-base md:text-lg font-black ${team.textAccent} tabular-nums ml-0.5">${m.score}</span>
+                            <span class="text-sm md:text-base font-bold text-slate-100 max-w-[96px] truncate">${escapeHtml(m.name || '玩家')}</span>
+                            <span class="text-base md:text-lg font-black tabular-nums ${team.textClass}">${Number(m.score) || 0}</span>
                         </div>
-                    `).join('')
-                    : `<span class="text-xs md:text-sm text-slate-500 italic py-2">尚無桌員加入，快掃碼搶佔席次！</span>`;
+                    `).join('');
 
                 return `
-                    <div class="bg-slate-900/95 border-2 ${rank === 1 ? 'border-amber-400/80 shadow-[0_0_25px_rgba(251,191,36,0.18)]' : team.borderClass} rounded-3xl p-4 md:p-5 flex flex-col justify-between transition-all duration-300">
-                        <!-- 桌次標題與總分 -->
-                        <div class="flex items-center justify-between gap-2 mb-2.5">
-                            <div class="flex items-center gap-2 flex-wrap">
-                                <span class="text-2xl">${team.emoji}</span>
-                                <h3 class="text-xl md:text-2xl font-black text-white">${team.name}</h3>
-                                <span class="text-xs font-bold px-2.5 py-0.5 rounded-full ${team.badgeBg}">
-                                    ${team.members.length} 人
-                                </span>
-                                ${rankBadgeHtml}
-                            </div>
-                            <div class="text-right">
-                                <div class="text-[11px] text-slate-400 font-bold">全桌總計數</div>
-                                <div class="text-3xl md:text-4xl font-black ${team.textAccent} tabular-nums leading-none">
-                                    ${team.totalScore}
+                    <div class="bg-slate-900/95 border ${team.rank === 1 ? 'border-amber-400/70 shadow-[0_0_25px_rgba(251,191,36,0.18)]' : team.borderClass} rounded-3xl p-4 md:p-5 flex flex-col justify-between transition-all">
+                        <div>
+                            <div class="flex items-center justify-between gap-2 mb-2.5">
+                                <div class="flex items-center gap-2">
+                                    <span class="text-2xl">${team.badge}</span>
+                                    <h3 class="text-xl md:text-2xl font-black text-white">${team.name}</h3>
+                                    <span class="text-xs font-bold px-2 py-0.5 rounded-lg ${team.bgSoft} ${team.textClass}">
+                                        ${team.members.length} 人
+                                    </span>
+                                    ${rankBadge}
+                                </div>
+                                <div class="text-right">
+                                    <div class="text-[10px] text-slate-400 font-bold">全桌總計數</div>
+                                    <div class="text-3xl md:text-4xl font-black tabular-nums ${team.textClass}">${team.totalScore}</div>
                                 </div>
                             </div>
-                        </div>
 
-                        <!-- 動態能量長條圖 -->
-                        <div class="w-full h-6 bg-slate-950 rounded-full p-1 border border-slate-800 overflow-hidden mb-3">
-                            <div class="bar-fill h-full rounded-full bg-gradient-to-r ${team.barGradient} relative flex items-center justify-end pr-2"
-                                 style="width: ${Math.max(pct, team.totalScore > 0 ? 6 : 0)}%;">
-                                ${pct >= 18 ? `<span class="text-[11px] font-black text-white drop-shadow">${team.totalScore}</span>` : ''}
+                            <!-- 動態能量長條圖 -->
+                            <div class="w-full h-5 bg-slate-950 rounded-full overflow-hidden p-0.5 border border-slate-800 shadow-inner mb-3.5">
+                                <div class="bar-fill h-full rounded-full bg-gradient-to-r ${team.barClass}" style="width: ${team.pct}%"></div>
                             </div>
                         </div>
 
-                        <!-- 同桌成員放大展示區 -->
-                        <div class="min-h-[58px] max-h-32 overflow-y-auto flex flex-wrap gap-2 items-center pt-1 border-t border-slate-800/80">
+                        <!-- 放大呈現同桌成員頭像、暱稱與分數 -->
+                        <div class="min-h-[64px] max-h-[132px] overflow-y-auto flex flex-wrap gap-2 items-center">
                             ${membersHtml}
                         </div>
                     </div>
@@ -1342,35 +1105,35 @@
             const listEl = document.getElementById('podium-list');
             if (!modal || !listEl) return;
 
-            const { sortedTeams, maxScore } = computeTeamStats();
-            const champion = sortedTeams[0];
+            const { sortedByScore, maxScore } = computeTeamStats();
+            const champ = sortedByScore[0];
 
-            if (champion && champion.totalScore > 0) {
-                titleEl.textContent = `🏆 冠軍：${champion.name}`;
-                subEl.textContent = `全桌合力搖出 ${champion.totalScore} 次驚人紀錄！`;
+            if (champ && champ.totalScore > 0) {
+                titleEl.textContent = `🏆 冠軍：${champ.name}`;
+                subEl.textContent = `全桌總計搖晃 ${champ.totalScore} 次！`;
             } else {
-                titleEl.textContent = `🎉 競賽圓滿結束！`;
-                subEl.textContent = `感謝第一桌～第六桌所有夥伴熱情參與！`;
+                titleEl.textContent = '🎉 比賽結束！';
+                subEl.textContent = '感謝所有參賽者的熱情參與！';
             }
 
-            const medals = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣', '6️⃣'];
-            listEl.innerHTML = sortedTeams.map((team, idx) => {
-                const pct = Math.min(100, Math.round((team.totalScore / maxScore) * 100));
-                const mvp = team.members[0];
-                const mvpText = mvp && mvp.score > 0 ? `🌟 本桌 MVP：${mvp.avatar} ${escapeHtml(mvp.name)} (${mvp.score}次)` : '尚無得分紀錄';
+            listEl.innerHTML = sortedByScore.map((t, idx) => {
+                const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `第 ${idx + 1} 名`;
+                const mvp = t.members[0];
+                const mvpText = mvp ? `MVP：${mvp.avatar} ${escapeHtml(mvp.name)} (${mvp.score}次)` : '無成員';
+                const pct = Math.min(100, Math.round((t.totalScore / maxScore) * 100));
 
                 return `
-                    <div class="bg-slate-950/90 border ${idx === 0 && team.totalScore > 0 ? 'border-amber-400' : 'border-slate-800'} rounded-2xl p-3.5">
+                    <div class="bg-slate-950/90 border border-slate-800 rounded-2xl p-3.5">
                         <div class="flex items-center justify-between mb-1.5">
                             <div class="flex items-center gap-2">
-                                <span class="text-xl">${medals[idx]}</span>
-                                <span class="font-black text-white text-base md:text-lg">${team.name}</span>
+                                <span class="text-lg font-black">${medal}</span>
+                                <span class="font-black text-white text-base">${t.name}</span>
                                 <span class="text-xs text-slate-400">(${mvpText})</span>
                             </div>
-                            <span class="text-xl font-black ${team.textAccent} tabular-nums">${team.totalScore} 次</span>
+                            <span class="text-xl font-black tabular-nums ${t.textClass}">${t.totalScore} 次</span>
                         </div>
-                        <div class="w-full h-3.5 bg-slate-900 rounded-full overflow-hidden">
-                            <div class="h-full rounded-full bg-gradient-to-r ${team.barGradient}" style="width: ${pct}%;"></div>
+                        <div class="w-full h-3 bg-slate-900 rounded-full overflow-hidden">
+                            <div class="h-full rounded-full bg-gradient-to-r ${t.barClass}" style="width: ${pct}%"></div>
                         </div>
                     </div>
                 `;
@@ -1380,88 +1143,37 @@
         }
 
         // ==========================================
-        // 9. 手機參賽者端互動與加速度感測器偵測
+        // 9. 手機參賽者加入、體感搖晃偵測與同步
         // ==========================================
-        function initPlayerSetupUI() {
-            const avatarContainer = document.getElementById('avatar-selector');
-            const teamContainer = document.getElementById('team-selector');
+        async function joinGame() {
             const nameInput = document.getElementById('player-name-input');
-            const roomInput = document.getElementById('input-room-code');
+            const codeInput = document.getElementById('input-room-code');
+            const rawName = (nameInput?.value || '').trim();
+            const customCode = (codeInput?.value || '').trim().toUpperCase();
 
-            if (roomInput) roomInput.value = roomId;
-            if (nameInput && myProfile.name) nameInput.value = myProfile.name;
-
-            if (avatarContainer) {
-                avatarContainer.innerHTML = AVATARS.map(av => `
-                    <button type="button" data-avatar="${av}"
-                        class="avatar-btn aspect-square rounded-2xl text-2xl flex items-center justify-center border-2 transition transform active:scale-90 ${myProfile.avatar === av ? 'bg-indigo-600/30 border-indigo-400 scale-105' : 'bg-slate-950 border-slate-800 hover:border-slate-600'}">
-                        ${av}
-                    </button>
-                `).join('');
-
-                avatarContainer.querySelectorAll('.avatar-btn').forEach(btn => {
-                    btn.onclick = () => {
-                        myProfile.avatar = btn.dataset.avatar;
-                        avatarContainer.querySelectorAll('.avatar-btn').forEach(b => {
-                            b.className = 'avatar-btn aspect-square rounded-2xl text-2xl flex items-center justify-center border-2 transition transform active:scale-90 bg-slate-950 border-slate-800 hover:border-slate-600';
-                        });
-                        btn.className = 'avatar-btn aspect-square rounded-2xl text-2xl flex items-center justify-center border-2 transition transform active:scale-90 bg-indigo-600/30 border-indigo-400 scale-105';
-                    };
-                });
-            }
-
-            if (teamContainer) {
-                teamContainer.innerHTML = Object.values(TEAMS).map(t => `
-                    <button type="button" data-team="${t.id}"
-                        class="team-btn py-3 px-3 rounded-2xl border-2 font-black text-sm flex items-center justify-center gap-2 transition transform active:scale-95 ${myProfile.team === t.id ? t.btnActive : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'}">
-                        <span class="text-lg">${t.emoji}</span>
-                        <span>${t.name}</span>
-                    </button>
-                `).join('');
-
-                teamContainer.querySelectorAll('.team-btn').forEach(btn => {
-                    btn.onclick = () => {
-                        myProfile.team = btn.dataset.team;
-                        teamContainer.querySelectorAll('.team-btn').forEach(b => {
-                            b.className = 'team-btn py-3 px-3 rounded-2xl border-2 font-black text-sm flex items-center justify-center gap-2 transition transform active:scale-95 bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600';
-                        });
-                        const selectedT = TEAMS[myProfile.team];
-                        btn.className = `team-btn py-3 px-3 rounded-2xl border-2 font-black text-sm flex items-center justify-center gap-2 transition transform active:scale-95 ${selectedT.btnActive}`;
-                    };
-                });
-            }
-        }
-
-        async function joinGameAsPlayer() {
-            const nameInput = document.getElementById('player-name-input');
-            const roomInput = document.getElementById('input-room-code');
-            const enteredName = (nameInput ? nameInput.value : '').trim();
-            const enteredRoom = (roomInput ? roomInput.value : '').trim().toUpperCase();
-
-            if (!enteredName) {
+            if (!rawName) {
                 showToast('⚠️ 請先輸入你的參賽暱稱！', 'warning');
-                if (nameInput) nameInput.focus();
+                nameInput?.focus();
                 return;
             }
 
-            if (enteredRoom && enteredRoom !== roomId) {
-                roomId = enteredRoom;
+            if (customCode && customCode !== roomId) {
+                roomId = customCode;
+                sessionStorage.setItem('shake_room_id', roomId);
                 document.getElementById('player-room-badge').textContent = roomId;
-                document.getElementById('display-room-id').textContent = roomId;
                 subscribeRoomData();
             }
 
-            myProfile.name = enteredName;
-            myProfile.joined = true;
-            localStorage.setItem('shake_player_name', myProfile.name);
-            localStorage.setItem('shake_player_avatar', myProfile.avatar);
-            localStorage.setItem('shake_player_team', myProfile.team);
+            hasJoinedRoom = true;
+            myLocalScore = 0;
+            lastSyncedScore = 0;
 
             const playerData = {
-                name: myProfile.name,
-                avatar: myProfile.avatar,
-                team: myProfile.team,
-                score: myLocalScore,
+                id: myPlayerId,
+                name: rawName,
+                avatar: selectedAvatar,
+                teamId: selectedTeamId,
+                score: 0,
                 updatedAt: Date.now()
             };
             playersMap[myPlayerId] = playerData;
@@ -1471,9 +1183,6 @@
                 const pRef = ref(rtdb, `${basePath}/players/${myPlayerId}`);
                 await set(pRef, playerData).catch(() => {});
                 try { onDisconnect(pRef).remove(); } catch (e) {}
-            } else if (useCloud && db) {
-                const pDoc = doc(db, 'artifacts', appId, 'public', 'data', `shake_room_${roomId}_players`, myPlayerId);
-                await setDoc(pDoc, playerData).catch(() => {});
             } else if (window._localBC) {
                 window._localBC.postMessage({ type: 'players', payload: playersMap });
             }
@@ -1482,70 +1191,28 @@
             document.getElementById('player-setup-card').classList.add('hidden');
             document.getElementById('player-play-card').classList.remove('hidden');
 
-            const teamInfo = TEAMS[myProfile.team] || TEAMS.t1;
-            document.getElementById('my-avatar-display').textContent = myProfile.avatar;
-            document.getElementById('my-name-display').textContent = myProfile.name;
-            const badge = document.getElementById('my-team-badge');
-            badge.textContent = teamInfo.name;
-            badge.className = `inline-block text-xs font-bold px-2.5 py-0.5 rounded-full mt-0.5 ${teamInfo.badgeBg}`;
+            document.getElementById('my-avatar-display').textContent = selectedAvatar;
+            document.getElementById('my-name-display').textContent = rawName;
+            const teamObj = TEAMS.find(t => t.id === selectedTeamId) || TEAMS[0];
+            const badgeEl = document.getElementById('my-team-badge');
+            badgeEl.textContent = `${teamObj.badge} ${teamObj.name}`;
+            badgeEl.className = `inline-block text-xs font-black px-2.5 py-0.5 rounded-full mt-0.5 ${teamObj.bgSoft} ${teamObj.textClass}`;
 
-            setupMotionSensor();
+            checkIOSMotionPermission();
+            renderHostBoard();
             renderPlayerGameState();
-            showToast(`🎉 已成功加入 ${teamInfo.name}！`, 'success');
-        }
-
-        function renderPlayerGameState() {
-            const statusBanner = document.getElementById('player-status-banner');
-            const myScoreEl = document.getElementById('my-score-display');
-            const teamScoreEl = document.getElementById('my-team-score-display');
-            const tapBtn = document.getElementById('btn-shake-tap');
-            if (!statusBanner || !myScoreEl || !teamScoreEl) return;
-
-            myScoreEl.textContent = myLocalScore;
-
-            // 使用與大螢幕完全相同的 computeTeamStats() 計算同桌總分，確保手機與投影布幕數字 100% 同步
-            const { stats } = computeTeamStats();
-            const myTeamStats = stats[myProfile.team] || stats.t1;
-            teamScoreEl.textContent = myTeamStats ? myTeamStats.totalScore : 0;
-
-            if (playerTimerInterval) clearInterval(playerTimerInterval);
-
-            if (gameState.status === 'waiting') {
-                const dur = gameState.duration || selectedDuration;
-                const modeLabel = dur === 10 ? '⏱️ 10秒試玩版' : '🔥 60秒正式版';
-                statusBanner.textContent = `⏳ 等待主持人開始（${modeLabel}）`;
-                statusBanner.className = 'inline-block px-4 py-1.5 rounded-full bg-slate-800 text-slate-300 text-sm font-bold';
-                if (tapBtn) tapBtn.classList.remove('animate-pulse-ring');
-            } else if (gameState.status === 'playing') {
-                if (tapBtn) tapBtn.classList.add('animate-pulse-ring');
-                const updatePlayerTimer = () => {
-                    const rem = Math.max(0, (gameState.endTime - Date.now()) / 1000);
-                    statusBanner.textContent = `🔥 比賽進行中！剩餘 ${rem.toFixed(1)} 秒，快搖！`;
-                    statusBanner.className = 'inline-block px-4 py-1.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-sm font-black';
-                    if (rem <= 0 && playerTimerInterval) {
-                        clearInterval(playerTimerInterval);
-                        // 本機倒數歸零時也立即補寫一次最新分數
-                        flushPlayerScoreToDB(true);
-                    }
-                };
-                updatePlayerTimer();
-                playerTimerInterval = setInterval(updatePlayerTimer, 100);
-            } else if (gameState.status === 'finished') {
-                statusBanner.textContent = `🏁 比賽結束！你共搖了 ${myLocalScore} 次！`;
-                statusBanner.className = 'inline-block px-4 py-1.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-sm font-black';
-                if (tapBtn) tapBtn.classList.remove('animate-pulse-ring');
-            }
+            showToast(`🎉 歡迎加入 ${teamObj.name}！`, 'success');
         }
 
         async function flushPlayerScoreToDB(force = false) {
-            if (!myProfile.joined) return;
-            if (force && syncTimer) {
-                clearTimeout(syncTimer);
-                syncTimer = null;
-            }
+            if (!hasJoinedRoom) return;
             if (!force && myLocalScore === lastSyncedScore) return;
             const scoreToWrite = myLocalScore;
             lastSyncedScore = scoreToWrite;
+
+            if (playersMap[myPlayerId]) {
+                playersMap[myPlayerId].score = scoreToWrite;
+            }
 
             const basePath = getRtdbBasePath();
             if (useRtdb && rtdb) {
@@ -1553,123 +1220,174 @@
                     score: scoreToWrite,
                     updatedAt: Date.now()
                 }).catch(() => {});
-            } else if (useCloud && db) {
-                const pDoc = doc(db, 'artifacts', appId, 'public', 'data', `shake_room_${roomId}_players`, myPlayerId);
-                await updateDoc(pDoc, { score: scoreToWrite }).catch(() => {});
             } else if (window._localBC) {
                 window._localBC.postMessage({ type: 'players', payload: playersMap });
             }
         }
 
         function registerShakeIncrement() {
-            if (!myProfile.joined) return;
-            // 若遊戲非進行中，或本機時間已超過結束時間，立即停止累加並強制同步最終分數
-            if (gameState.status !== 'playing' || (gameState.endTime > 0 && Date.now() >= gameState.endTime)) {
-                if (gameState.status === 'playing') {
-                    flushPlayerScoreToDB(true);
-                } else {
-                    showToast('⏳ 比賽尚未開始或已結束，無法繼續計分喔！', 'info');
-                }
+            if (!hasJoinedRoom) return;
+            if (gameState.status !== 'playing') {
+                showToast('⏳ 尚未開賽，請等待投影布幕倒數開始！', 'warning');
+                return;
+            }
+            if (gameState.endTime && Date.now() >= gameState.endTime) {
+                gameState.status = 'finished';
+                flushPlayerScoreToDB(true);
+                renderPlayerGameState();
                 return;
             }
 
             myLocalScore += 1;
-            playShakeSound();
-            if (navigator.vibrate) {
-                try { navigator.vibrate(25); } catch (e) {}
+            if (playersMap[myPlayerId]) {
+                playersMap[myPlayerId].score = myLocalScore;
             }
 
-            if (!playersMap[myPlayerId]) {
-                playersMap[myPlayerId] = {
-                    name: myProfile.name,
-                    avatar: myProfile.avatar,
-                    team: myProfile.team,
-                    score: myLocalScore
-                };
-            } else {
-                playersMap[myPlayerId].score = myLocalScore;
+            playTone(580 + (myLocalScore % 8) * 35, 'sine', 0.06, 0.12);
+            if (navigator.vibrate) {
+                try { navigator.vibrate(25); } catch (e) {}
             }
 
             renderPlayerGameState();
             renderHostBoard();
 
-            // 縮短節流間隔至 80ms，並確保每次搖晃最終都會完整寫入資料庫
             if (!syncTimer) {
-                syncTimer = setTimeout(async () => {
+                syncTimer = setTimeout(() => {
                     syncTimer = null;
-                    await flushPlayerScoreToDB(false);
+                    flushPlayerScoreToDB(false);
                 }, 80);
             }
         }
 
-        // 手機加速度感測器 (支援 iOS 13+ 權限請求與 Android 自動偵測)
-        let motionListenerAttached = false;
-        let lastShakeTime = 0;
-        let lastAcc = { x: 0, y: 0, z: 0 };
+        function renderPlayerGameState() {
+            const statusBanner = document.getElementById('player-status-banner');
+            const myScoreEl = document.getElementById('my-score-display');
+            const teamScoreEl = document.getElementById('my-team-score-display');
+            const shakeBtn = document.getElementById('btn-shake-tap');
+            if (!statusBanner || !myScoreEl || !teamScoreEl) return;
 
-        function setupMotionSensor() {
-            const iosBox = document.getElementById('ios-permission-box');
-            const statusText = document.getElementById('sensor-status-text');
+            myScoreEl.textContent = myLocalScore;
 
-            if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
-                if (iosBox) iosBox.classList.remove('hidden');
-                if (statusText) {
-                    statusText.textContent = '等待點擊開啟權限';
-                    statusText.className = 'text-amber-400 font-bold';
-                }
+            const { stats } = computeTeamStats();
+            const myTeamStat = stats.find(s => s.id === selectedTeamId);
+            teamScoreEl.textContent = myTeamStat ? myTeamStat.totalScore : myLocalScore;
+
+            if (gameState.status === 'waiting') {
+                const modeLabel = (gameState.duration || selectedDuration) === 10 ? '⏱️ 10秒試玩版' : '🔥 60秒正式版';
+                statusBanner.textContent = `⏳ 等待主持人開始（${modeLabel}）`;
+                statusBanner.className = 'inline-block px-4 py-1.5 rounded-full bg-slate-800 text-slate-300 text-xs md:text-sm font-bold';
+                shakeBtn?.classList.remove('animate-pulse-ring');
+            } else if (gameState.status === 'playing') {
+                statusBanner.textContent = '🔥 比賽進行中！快用力搖晃手機！';
+                statusBanner.className = 'inline-block px-4 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-xs md:text-sm font-black';
+                shakeBtn?.classList.add('animate-pulse-ring');
             } else {
-                attachDeviceMotion();
+                statusBanner.textContent = '🏁 比賽結束！請看投影布幕排行榜';
+                statusBanner.className = 'inline-block px-4 py-1.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs md:text-sm font-black';
+                shakeBtn?.classList.remove('animate-pulse-ring');
             }
         }
 
-        function attachDeviceMotion() {
-            if (motionListenerAttached) return;
-            motionListenerAttached = true;
-            const statusText = document.getElementById('sensor-status-text');
-            if (statusText) {
-                statusText.textContent = '體感搖晃偵測已啟動 ⚡';
-                statusText.className = 'text-emerald-400 font-bold';
-            }
+        // 加速度感測器搖晃偵測
+        let lastShakeTime = 0;
+        let lastAcc = { x: null, y: null, z: null };
+        function handleDeviceMotion(event) {
+            const acc = event.accelerationIncludingGravity || event.acceleration;
+            if (!acc || acc.x === null) return;
 
-            window.addEventListener('devicemotion', (event) => {
-                const acc = event.accelerationIncludingGravity || event.acceleration;
-                if (!acc) return;
-                const x = acc.x || 0;
-                const y = acc.y || 0;
-                const z = acc.z || 0;
-
-                const delta = Math.abs(x - lastAcc.x) + Math.abs(y - lastAcc.y) + Math.abs(z - lastAcc.z);
-                lastAcc = { x, y, z };
-
+            if (lastAcc.x !== null) {
+                const delta = Math.abs(acc.x - lastAcc.x) + Math.abs(acc.y - lastAcc.y) + Math.abs(acc.z - lastAcc.z);
                 const now = Date.now();
-                if (delta > 22 && now - lastShakeTime > 120) {
+                if (delta > 22 && (now - lastShakeTime) > 130) {
                     lastShakeTime = now;
                     registerShakeIncrement();
                 }
-            });
+            }
+            lastAcc = { x: acc.x, y: acc.y, z: acc.z };
+        }
+
+        function checkIOSMotionPermission() {
+            const iosBox = document.getElementById('ios-permission-box');
+            const sensorText = document.getElementById('sensor-status-text');
+            if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+                iosBox?.classList.remove('hidden');
+                if (sensorText) sensorText.textContent = '等待 iOS 授權';
+            } else {
+                window.addEventListener('devicemotion', handleDeviceMotion);
+                if (sensorText) sensorText.textContent = '已就緒 (可直接搖晃或點擊)';
+            }
         }
 
         // ==========================================
-        // 10. 視角切換與安全工具函式
+        // 10. QR Code 生成與網址管理
         // ==========================================
-        function switchRoleView(role) {
-            if (role === 'host' && isLockedPlayerRole) {
-                showToast('🔒 手機掃碼端已鎖定為參賽者視角', 'warning');
-                return;
+        function getDefaultJoinUrl() {
+            const href = window.location.href.split('?')[0].split('#')[0];
+            if (href.startsWith('http://') || href.startsWith('https://')) {
+                return `${href}?room=${roomId}&role=player`;
             }
-            currentRole = role;
-            const hostView = document.getElementById('host-view');
-            const playerView = document.getElementById('player-view');
+            return `https://game-98d70.web.app/?room=${roomId}&role=player`;
+        }
 
-            if (role === 'player') {
-                hostView.classList.add('hidden');
-                playerView.classList.remove('hidden');
-                initPlayerSetupUI();
-            } else {
-                playerView.classList.add('hidden');
-                hostView.classList.remove('hidden');
-                renderHostBoard();
+        function renderQRCode(targetUrl) {
+            const canvas = document.getElementById('qr-canvas');
+            const fallbackImg = document.getElementById('qr-fallback-img');
+            if (!canvas) return;
+
+            try {
+                if (typeof QRious !== 'undefined') {
+                    new QRious({
+                        element: canvas,
+                        value: targetUrl,
+                        size: 220,
+                        level: 'M',
+                        background: '#ffffff',
+                        foreground: '#0f172a'
+                    });
+                    canvas.classList.remove('hidden');
+                    fallbackImg?.classList.add('hidden');
+                    return;
+                }
+            } catch (e) {}
+
+            if (fallbackImg) {
+                fallbackImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(targetUrl)}`;
+                fallbackImg.classList.remove('hidden');
+                canvas.classList.add('hidden');
             }
+        }
+
+        function updateQRCodeDisplay() {
+            const urlInput = document.getElementById('custom-base-url');
+            const banner = document.getElementById('env-status-banner');
+            const btnResetUrl = document.getElementById('btn-reset-url');
+            const defaultUrl = getDefaultJoinUrl();
+
+            if (urlInput && !urlInput.value) {
+                urlInput.value = defaultUrl;
+            }
+            let currentUrl = (urlInput?.value || defaultUrl).trim();
+            if (currentUrl && !/^https?:\/\//i.test(currentUrl)) {
+                currentUrl = 'https://' + currentUrl;
+            }
+
+            const isSandbox = !window.location.href.startsWith('http');
+            if (banner) {
+                if (isSandbox) {
+                    banner.className = 'text-[11px] leading-relaxed rounded-xl p-2.5 bg-amber-500/10 border border-amber-500/30 text-amber-200';
+                    banner.textContent = '💡 目前為預覽環境，部署至正式網站後 QR Code 將自動帶入您的正式網址。';
+                } else {
+                    banner.className = 'text-[11px] leading-relaxed rounded-xl p-2.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-200';
+                    banner.textContent = '✅ 已自動鎖定正式網頁網址，手機掃描即可連線加入！';
+                }
+            }
+
+            if (btnResetUrl) {
+                if (currentUrl !== defaultUrl) btnResetUrl.classList.remove('hidden');
+                else btnResetUrl.classList.add('hidden');
+            }
+
+            renderQRCode(currentUrl);
         }
 
         function escapeHtml(str) {
@@ -1681,104 +1399,145 @@
         }
 
         // ==========================================
-        // 11. 初始化所有 UI 與事件綁定
+        // 11. 介面初始化與事件綁定
         // ==========================================
+        function switchView(viewName) {
+            const hostView = document.getElementById('host-view');
+            const playerView = document.getElementById('player-view');
+            if (viewName === 'player' || isLockedPlayerRole) {
+                hostView.classList.add('hidden');
+                playerView.classList.remove('hidden');
+            } else {
+                playerView.classList.add('hidden');
+                hostView.classList.remove('hidden');
+            }
+        }
+
         function initUI() {
             document.getElementById('display-room-id').textContent = roomId;
             document.getElementById('player-room-badge').textContent = roomId;
+            document.getElementById('input-room-code').value = roomId;
 
-            // 若透過 QR Code 進入手機端，隱藏「投影幕」切換鈕與右下角「DB設定」鈕
+            // 若透過 QR Code (?role=player) 掃碼進入，隱藏切換投影幕與 DB 設定按鈕
             if (isLockedPlayerRole) {
-                const btnToHost = document.getElementById('btn-switch-to-host');
-                const btnOpenFb = document.getElementById('btn-open-fb-modal');
-                if (btnToHost) btnToHost.classList.add('hidden');
-                if (btnOpenFb) btnOpenFb.classList.add('hidden');
+                document.getElementById('btn-switch-to-host')?.classList.add('hidden');
+                document.getElementById('rtdb-status-bar')?.classList.add('hidden');
+                switchView('player');
+            } else {
+                switchView('host');
             }
 
-            // 載入儲存的自訂部署網址並渲染 QR Code
-            const savedUrl = localStorage.getItem('shake_custom_base_url') || '';
-            const customUrlInput = document.getElementById('custom-base-url');
-            if (customUrlInput) {
-                customUrlInput.value = savedUrl;
-                customUrlInput.addEventListener('input', () => {
-                    localStorage.setItem('shake_custom_base_url', customUrlInput.value.trim());
-                    updateQRCodeDisplay();
-                });
-            }
-            updateQRCodeDisplay();
+            // 生成頭像選擇器
+            const avatarSelector = document.getElementById('avatar-selector');
+            avatarSelector.innerHTML = AVATARS.map((av, idx) => `
+                <button type="button" data-avatar="${av}" class="avatar-btn h-11 rounded-xl text-2xl flex items-center justify-center border transition ${idx === 0 ? 'bg-indigo-600/30 border-indigo-400 scale-105' : 'bg-slate-950 border-slate-800 hover:border-slate-600'}">
+                    ${av}
+                </button>
+            `).join('');
 
-            // 恢復預設網址
-            document.getElementById('btn-reset-url').onclick = () => {
-                localStorage.removeItem('shake_custom_base_url');
-                customUrlInput.value = '';
-                updateQRCodeDisplay();
-                showToast('已恢復預設網址', 'info');
-            };
+            avatarSelector.querySelectorAll('.avatar-btn').forEach(btn => {
+                btn.onclick = () => {
+                    selectedAvatar = btn.dataset.avatar;
+                    avatarSelector.querySelectorAll('.avatar-btn').forEach(b => {
+                        b.className = 'avatar-btn h-11 rounded-xl text-2xl flex items-center justify-center border transition bg-slate-950 border-slate-800 hover:border-slate-600';
+                    });
+                    btn.className = 'avatar-btn h-11 rounded-xl text-2xl flex items-center justify-center border transition bg-indigo-600/30 border-indigo-400 scale-105';
+                };
+            });
 
-            // 複製參賽網址
-            document.getElementById('btn-copy-url').onclick = () => {
-                const url = buildJoinUrl(customUrlInput.value);
-                const tempInput = document.createElement('input');
-                tempInput.value = url;
-                document.body.appendChild(tempInput);
-                tempInput.select();
-                document.execCommand('copy');
-                document.body.removeChild(tempInput);
-                showToast('📋 已複製參賽連線網址！', 'success');
-            };
+            // 生成第一桌～第六桌選擇器
+            const teamSelector = document.getElementById('team-selector');
+            teamSelector.innerHTML = TEAMS.map((t, idx) => `
+                <button type="button" data-team="${t.id}" class="team-btn p-3 rounded-2xl border text-left font-black text-sm flex items-center gap-2 transition ${idx === 0 ? `${t.bgSoft} ${t.borderClass} text-white ring-2 ring-indigo-400` : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'}">
+                    <span class="text-lg">${t.badge}</span>
+                    <span>${t.name}</span>
+                </button>
+            `).join('');
 
-            // 下載 QR Code 圖片
-            document.getElementById('btn-download-qr').onclick = () => {
-                const canvas = document.getElementById('qr-canvas');
-                if (!canvas) return;
-                const link = document.createElement('a');
-                link.download = `shake-battle-room-${roomId}.png`;
-                link.href = canvas.toDataURL('image/png');
-                link.click();
-                showToast('📥 已下載 QR Code 圖片！', 'success');
-            };
+            teamSelector.querySelectorAll('.team-btn').forEach(btn => {
+                btn.onclick = () => {
+                    selectedTeamId = btn.dataset.team;
+                    const tObj = TEAMS.find(t => t.id === selectedTeamId) || TEAMS[0];
+                    teamSelector.querySelectorAll('.team-btn').forEach(b => {
+                        b.className = 'team-btn p-3 rounded-2xl border text-left font-black text-sm flex items-center gap-2 transition bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600';
+                    });
+                    btn.className = `team-btn p-3 rounded-2xl border text-left font-black text-sm flex items-center gap-2 transition ${tObj.bgSoft} ${tObj.borderClass} text-white ring-2 ring-indigo-400`;
+                };
+            });
 
-            // 視角切換
-            document.getElementById('btn-switch-to-player').onclick = () => switchRoleView('player');
-            document.getElementById('btn-switch-to-host').onclick = () => switchRoleView('host');
-
-            // 主持人控制按鈕
-            document.getElementById('btn-add-bots').onclick = addTestBots;
-            document.getElementById('btn-start-game').onclick = triggerCountdownAndStart;
-            document.getElementById('btn-reset-game').onclick = resetGame;
+            // 綁定主持人與時間切換按鈕
             document.getElementById('btn-mode-10s').onclick = () => setGameDurationMode(10);
             document.getElementById('btn-mode-60s').onclick = () => setGameDurationMode(60);
-
-            // 結算彈窗關閉
+            document.getElementById('btn-start-game').onclick = startCountdownAndGame;
+            document.getElementById('btn-reset-game').onclick = resetGame;
+            document.getElementById('btn-add-bots').onclick = addTestBots;
+            document.getElementById('btn-switch-to-player').onclick = () => switchView('player');
+            document.getElementById('btn-switch-to-host').onclick = () => {
+                if (!isLockedPlayerRole) switchView('host');
+            };
             document.getElementById('btn-close-modal').onclick = () => {
                 document.getElementById('result-modal').classList.add('hidden');
             };
 
-            // 手機參賽端按鈕
-            document.getElementById('btn-join-game').onclick = joinGameAsPlayer;
+            // 綁定玩家加入與搖晃按鈕
+            document.getElementById('btn-join-game').onclick = joinGame;
             document.getElementById('btn-edit-profile').onclick = () => {
                 document.getElementById('player-play-card').classList.add('hidden');
                 document.getElementById('player-setup-card').classList.remove('hidden');
             };
-            document.getElementById('btn-shake-tap').onclick = registerShakeIncrement;
+            const shakeTapBtn = document.getElementById('btn-shake-tap');
+            shakeTapBtn.onclick = registerShakeIncrement;
+            shakeTapBtn.addEventListener('touchend', (e) => {
+                e.preventDefault();
+                registerShakeIncrement();
+            }, { passive: false });
 
             // iOS 體感權限按鈕
             document.getElementById('btn-request-motion').onclick = async () => {
                 try {
                     const res = await DeviceMotionEvent.requestPermission();
                     if (res === 'granted') {
+                        window.addEventListener('devicemotion', handleDeviceMotion);
                         document.getElementById('ios-permission-box').classList.add('hidden');
-                        attachDeviceMotion();
-                        showToast('✅ 已開啟體感搖晃偵測！', 'success');
+                        document.getElementById('sensor-status-text').textContent = '已授權開啟！';
+                        showToast('✅ 體感搖晃偵測已開啟！', 'success');
                     } else {
-                        showToast('⚠️ 未允許體感權限，仍可點擊螢幕圓鈕計分！', 'warning');
+                        showToast('⚠️ 未取得體感權限，您仍可點擊螢幕圓鈕計數', 'warning');
                     }
                 } catch (e) {
-                    attachDeviceMotion();
+                    showToast('⚠️ 無法啟用體感，請直接點擊圓鈕計數', 'warning');
                 }
             };
 
-            // Firebase Realtime Database 設定彈窗事件
+            // QR Code 網址輸入與複製/下載
+            const customUrlInput = document.getElementById('custom-base-url');
+            customUrlInput.addEventListener('input', updateQRCodeDisplay);
+            document.getElementById('btn-reset-url').onclick = () => {
+                customUrlInput.value = getDefaultJoinUrl();
+                updateQRCodeDisplay();
+            };
+
+            document.getElementById('btn-copy-url').onclick = () => {
+                customUrlInput.select();
+                try {
+                    document.execCommand('copy');
+                    showToast('📋 已複製參賽連結！', 'success');
+                } catch (e) {
+                    showToast('⚠️ 請手動選取網址列複製', 'warning');
+                }
+            };
+
+            document.getElementById('btn-download-qr').onclick = () => {
+                const canvas = document.getElementById('qr-canvas');
+                if (!canvas) return;
+                const link = document.createElement('a');
+                link.download = `搖手機競賽_房間${roomId}_QRCode.png`;
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+                showToast('📥 已下載 QR Code 圖片', 'success');
+            };
+
+            // Firebase 設定彈窗控制
             const fbModal = document.getElementById('firebase-modal');
             document.getElementById('btn-open-fb-modal').onclick = () => {
                 const active = getActiveFirebaseConfig();
@@ -1787,49 +1546,51 @@
                 fbModal.classList.remove('hidden');
             };
             document.getElementById('btn-close-fb-modal').onclick = () => fbModal.classList.add('hidden');
-
+            document.getElementById('btn-clear-fb-config').onclick = () => {
+                localStorage.removeItem(STORAGE_FB_CONFIG_KEY);
+                fbModal.classList.add('hidden');
+                initFirebase();
+                showToast('🔄 已恢復預設資料庫 (game-98d70)', 'info');
+            };
             document.getElementById('btn-save-fb-config').onclick = () => {
-                const rawText = document.getElementById('fb-config-input').value.trim();
-                let dbUrl = document.getElementById('fb-db-url-input').value.trim();
-                let apiKey = document.getElementById('fb-api-key-input').value.trim();
-                let parsedObj = { ...DEFAULT_FIREBASE_CONFIG };
+                const rawJson = document.getElementById('fb-config-input').value.trim();
+                const urlVal = document.getElementById('fb-db-url-input').value.trim();
+                const keyVal = document.getElementById('fb-api-key-input').value.trim();
 
-                if (rawText) {
-                    const apiMatch = rawText.match(/apiKey\s*:\s*["']([^"']+)["']/);
-                    const urlMatch = rawText.match(/databaseURL\s*:\s*["']([^"']+)["']/);
-                    const projMatch = rawText.match(/projectId\s*:\s*["']([^"']+)["']/);
-                    if (apiMatch) apiKey = apiMatch[1];
-                    if (urlMatch) dbUrl = urlMatch[1];
-                    if (projMatch) parsedObj.projectId = projMatch[1];
+                let newCfg = null;
+                if (rawJson) {
+                    try {
+                        const normalized = rawJson
+                            .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
+                            .replace(/(['"])?([a-zA-Z0-9_]+)(['"])?\s*:/g, '"$2":')
+                            .replace(/'/g, '"')
+                            .replace(/,\s*}/g, '}');
+                        newCfg = JSON.parse(normalized);
+                    } catch (e) {
+                        showToast('⚠️ 設定格式無法解析，請檢查括號與引號', 'warning');
+                        return;
+                    }
+                } else if (urlVal && keyVal) {
+                    newCfg = { ...DEFAULT_FIREBASE_CONFIG, databaseURL: urlVal, apiKey: keyVal };
                 }
 
-                if (!dbUrl || !apiKey) {
-                    showToast('⚠️ 請填寫有效的 Database URL 與 API Key！', 'warning');
+                if (!newCfg || !newCfg.databaseURL) {
+                    showToast('⚠️ 請至少填寫有效的 Database URL', 'warning');
                     return;
                 }
 
-                parsedObj.databaseURL = dbUrl;
-                parsedObj.apiKey = apiKey;
-                localStorage.setItem('shake_custom_fb_config', JSON.stringify(parsedObj));
+                localStorage.setItem(STORAGE_FB_CONFIG_KEY, JSON.stringify(newCfg));
                 fbModal.classList.add('hidden');
-                showToast('🔄 正在套用新的 Realtime Database 設定...', 'info');
                 initFirebase();
+                showToast('✅ 已套用新的 Realtime Database 設定！', 'success');
             };
 
-            document.getElementById('btn-clear-fb-config').onclick = () => {
-                localStorage.removeItem('shake_custom_fb_config');
-                fbModal.classList.add('hidden');
-                showToast('已恢復預設 game-98d70 資料庫設定', 'info');
-                initFirebase();
-            };
-
-            // 初始顯示對應視角並渲染看板
             updateDurationButtonsUI();
-            switchRoleView(currentRole);
+            updateQRCodeDisplay();
             renderHostBoard();
         }
 
-        // 啟動程式
+        // 啟動應用程式
         initUI();
         initFirebase();
     </script>
