@@ -3,413 +3,528 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>全民瘋狂搖一搖 - 即時分組競賽系統</title>
+    <title>全民瘋狂搖一搖 - 多人分組即時競賽系統</title>
+    <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- QRious Canvas QRCode 生成庫 (更穩定、支援高容錯與直接輸出圖片) -->
+    <!-- QRious (穩定生成 Canvas QR Code) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
-    <!-- Tone.js 音效合成器 -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
-    <!-- 煙火特效庫 -->
-    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
+    <!-- Google Fonts: Inter & Noto Sans TC -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
     <style>
         body {
-            font-family: 'Noto Sans TC', sans-serif;
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
             touch-action: manipulation;
             user-select: none;
             -webkit-user-select: none;
         }
-        @keyframes shakeAnim {
-            0%, 100% { transform: rotate(0deg) scale(1); }
-            25% { transform: rotate(-12deg) scale(1.08); }
-            75% { transform: rotate(12deg) scale(1.08); }
+
+        /* 搖晃按鈕波紋與彈性動畫 */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); opacity: 0.7; }
+            70% { transform: scale(1.18); opacity: 0; }
+            100% { transform: scale(1.18); opacity: 0; }
         }
-        .shaking {
-            animation: shakeAnim 0.15s infinite;
+        .animate-pulse-ring::before {
+            content: '';
+            position: absolute;
+            inset: -12px;
+            border-radius: 9999px;
+            border: 4px solid currentColor;
+            animation: pulse-ring 1.5s cubic-bezier(0.24, 0, 0.38, 1) infinite;
         }
-        @keyframes pulseGlow {
-            0%, 100% { box-shadow: 0 0 15px rgba(255,255,255,0.2); }
-            50% { box-shadow: 0 0 30px rgba(255,255,255,0.6); }
+
+        @keyframes shake-phone {
+            0%, 100% { transform: rotate(0deg); }
+            20% { transform: rotate(-16deg); }
+            40% { transform: rotate(16deg); }
+            60% { transform: rotate(-12deg); }
+            80% { transform: rotate(12deg); }
         }
-        .glow-card {
-            animation: pulseGlow 2s infinite;
+        .animate-shake-icon {
+            animation: shake-phone 0.7s ease-in-out infinite;
         }
-        /* 隱藏捲軸但保留滾動功能 */
-        .no-scrollbar::-webkit-scrollbar {
-            display: none;
+
+        /* 長條圖平滑動畫 */
+        .bar-fill {
+            transition: width 0.25s cubic-bezier(0.22, 1, 0.36, 1);
         }
-        .no-scrollbar {
-            -ms-overflow-style: none;
-            scrollbar-width: none;
+
+        /* 自訂捲軸 */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
+        ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.5); border-radius: 9999px; }
+
+        /* 倒數數字彈出特效 */
+        @keyframes pop-in {
+            0% { transform: scale(0.4); opacity: 0; }
+            60% { transform: scale(1.15); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop-in {
+            animation: pop-in 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
         }
     </style>
 </head>
-<body class="bg-slate-950 text-white min-h-screen overflow-x-hidden">
+<body class="bg-slate-950 text-slate-100 min-h-screen overflow-x-hidden selection:bg-indigo-500 selection:text-white">
 
-    <!-- 全域自訂訊息提示框 (取代 alert) -->
-    <div id="toast-container" class="fixed top-5 left-1/2 transform -translate-x-1/2 z-50 flex flex-col gap-2 w-11/12 max-w-md pointer-events-none"></div>
+    <!-- 全域通知 Toast 容器 -->
+    <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 w-11/12 max-w-md pointer-events-none"></div>
 
-    <!-- 連線狀態列 -->
-    <div id="connection-status" class="fixed bottom-2 right-3 z-40 text-xs px-3 py-1 rounded-full bg-slate-800/90 text-slate-300 border border-slate-700 flex items-center gap-2 shadow-lg">
-        <span id="status-dot" class="w-2 h-2 rounded-full bg-yellow-500 animate-pulse"></span>
-        <span id="status-text">Realtime DB 初始化中...</span>
-        <button id="btn-open-fb-config" class="ml-1 px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-bold transition">
-            ⚙️ DB設定
-        </button>
-    </div>
-
-    <!-- Firebase Realtime Database 設定彈窗 -->
-    <div id="fb-config-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
-        <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-lg w-full p-6 shadow-2xl">
-            <div class="flex justify-between items-center mb-3">
-                <h3 class="text-xl font-black text-amber-400 flex items-center gap-2">
-                    🔥 Firebase Realtime Database 設定
-                </h3>
-                <button id="btn-close-fb-config" class="text-slate-400 hover:text-white text-xl font-bold px-2">✕</button>
-            </div>
-            <div class="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 mb-3 text-xs text-amber-200 leading-relaxed">
-                💡 系統已內建 <code class="font-mono text-amber-300">game-98d70</code> 預設連線設定。若需切換至其他 Firebase 專案，請貼上包含 <code class="text-emerald-400 font-bold">databaseURL</code> 與 <code class="text-emerald-400 font-bold">apiKey</code> 的設定物件：
-            </div>
-            <textarea id="fb-config-input" rows="7" class="w-full bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-xl p-3 text-xs font-mono text-emerald-300 outline-none mb-3" placeholder='{
-  "apiKey": "AIzaSy...",
-  "authDomain": "your-project.firebaseapp.com",
-  "databaseURL": "https://your-project-default-rtdb.asia-southeast1.firebasedatabase.app",
-  "projectId": "your-project",
-  "appId": "1:123456:web:abcdef"
-}'></textarea>
-            <div class="flex justify-between items-center gap-2">
-                <button id="btn-clear-fb-config" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold">
-                    恢復預設環境
-                </button>
-                <div class="flex gap-2">
-                    <button id="btn-save-fb-config" class="px-5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 text-xs font-black shadow-lg">
-                        套用並連線 Realtime DB
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- ========================================== -->
-    <!-- 視角 1: 投影布幕端 (大螢幕主持人控制與顯示) -->
-    <!-- ========================================== -->
-    <div id="host-view" class="hidden min-h-screen flex flex-col p-4 md:p-6 max-w-7xl mx-auto">
-        <!-- 頂部標題與控制區 -->
-        <header class="flex flex-col md:flex-row justify-between items-center gap-4 bg-slate-900/90 border border-slate-800 p-4 rounded-2xl shadow-xl mb-6">
+    <!-- ===================================================================== -->
+    <!-- 視角 A：投影布幕端 (大螢幕主持人看板)                                   -->
+    <!-- ===================================================================== -->
+    <div id="host-view" class="min-h-screen flex flex-col p-4 md:p-6 lg:p-8 max-w-[1600px] mx-auto">
+        <!-- 頂部控制與標題列 -->
+        <header class="flex flex-col lg:flex-row items-center justify-between gap-4 bg-slate-900/90 border border-slate-800 rounded-3xl p-4 md:px-7 shadow-2xl backdrop-blur-md">
             <div class="flex items-center gap-3">
-                <div class="text-4xl">📱⚡</div>
+                <div class="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-600 via-purple-600 to-pink-500 flex items-center justify-center text-2xl shadow-lg shadow-indigo-500/30">
+                    🏆
+                </div>
                 <div>
-                    <h1 class="text-2xl md:text-3xl font-black bg-gradient-to-r from-amber-400 via-pink-500 to-indigo-400 bg-clip-text text-transparent">
-                        全民瘋狂搖一搖
-                    </h1>
-                    <p class="text-slate-400 text-xs md:text-sm">房間代碼：<span id="display-room-id" class="font-mono font-bold text-amber-400 text-base">----</span></p>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <h1 class="text-xl md:text-3xl font-black tracking-tight bg-gradient-to-r from-white via-indigo-200 to-pink-200 bg-clip-text text-transparent">
+                            全民瘋狂搖一搖！分桌對抗賽
+                        </h1>
+                        <span id="host-mode-badge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                            ⚡ Realtime DB 同步中
+                        </span>
+                    </div>
+                    <p class="text-xs md:text-sm text-slate-400">
+                        掃描右側 QR Code 加入所屬桌次，同桌搖晃次數即時加總！
+                    </p>
                 </div>
             </div>
 
-            <!-- 中央狀態顯示器 (倒數計時) -->
-            <div class="flex items-center gap-4">
-                <div id="timer-box" class="bg-slate-950 border-2 border-slate-700 px-6 py-2 rounded-2xl text-center min-w-[140px]">
-                    <div class="text-xs text-slate-400 font-bold tracking-wider">剩餘時間</div>
-                    <div id="host-timer" class="text-4xl md:text-5xl font-black font-mono text-white">30.0</div>
+            <!-- 中央計時器顯示 -->
+            <div class="flex items-center gap-4 bg-slate-950/90 px-6 py-2.5 rounded-2xl border border-slate-800 shadow-inner">
+                <div class="text-center">
+                    <div class="text-[11px] uppercase tracking-widest text-slate-400 font-bold">剩餘秒數</div>
+                    <div id="host-timer" class="text-4xl md:text-5xl font-black tabular-nums text-amber-400 drop-shadow-[0_0_12px_rgba(251,191,36,0.4)]">
+                        10.0
+                    </div>
+                </div>
+                <div class="h-10 w-px bg-slate-800"></div>
+                <div class="text-center">
+                    <div class="text-[11px] uppercase tracking-widest text-slate-400 font-bold">在線總人數</div>
+                    <div id="host-total-players" class="text-2xl md:text-3xl font-black text-emerald-400 tabular-nums">
+                        0
+                    </div>
                 </div>
             </div>
 
             <!-- 主持人操作按鈕 -->
             <div class="flex flex-wrap items-center justify-center gap-2">
-                <button id="btn-switch-to-player" class="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold border border-slate-700 transition">
+                <!-- 比賽時長切換器 (10秒試玩 / 60秒正式) -->
+                <div id="duration-selector" class="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-700">
+                    <button id="btn-mode-10s" type="button" class="px-3 py-1.5 rounded-lg text-xs md:text-sm font-black transition bg-amber-500 text-slate-950 shadow">
+                        ⏱️ 10秒試玩
+                    </button>
+                    <button id="btn-mode-60s" type="button" class="px-3 py-1.5 rounded-lg text-xs md:text-sm font-bold text-slate-400 hover:text-white transition">
+                        🔥 60秒正式
+                    </button>
+                </div>
+                <button id="btn-switch-to-player" type="button" class="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold border border-slate-700 transition">
                     📱 切換手機端
                 </button>
-                <button id="btn-add-bots" class="px-3 py-2.5 rounded-xl bg-indigo-900/60 hover:bg-indigo-800 text-indigo-200 text-sm font-bold border border-indigo-700/60 transition" title="加入模擬玩家測試畫面效果">
+                <button id="btn-add-bots" type="button" class="px-3 py-2.5 rounded-xl bg-indigo-900/60 hover:bg-indigo-800 text-indigo-200 text-sm font-bold border border-indigo-700/60 transition" title="加入模擬玩家測試畫面效果">
                     🤖 +6測試機器人
                 </button>
-                <button id="btn-start-game" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-black text-base shadow-lg shadow-emerald-500/30 transition transform active:scale-95">
-                    🚀 開始 30 秒競賽
+                <button id="btn-start-game" type="button" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-black text-base shadow-lg shadow-emerald-500/30 transition transform active:scale-95">
+                    🚀 開始 10 秒試玩
                 </button>
-                <button id="btn-reset-game" class="hidden px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-base shadow-lg transition transform active:scale-95">
+                <button id="btn-reset-game" type="button" class="hidden px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-base shadow-lg transition transform active:scale-95">
                     🔄 重置下一局
                 </button>
             </div>
         </header>
 
-        <!-- 主要內容區：左側 QR Code 掃描區 + 右側 六組即時競賽看板 -->
-        <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- 主視覺內容區：左側 QR Code 加入區 (開賽後隱藏) + 右側六桌即時長條圖賽況 -->
+        <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 mt-5">
             
-            <!-- 左側：掃描加入區 (佔 4 欄) -->
-            <div class="lg:col-span-4 bg-slate-900/90 border border-slate-800 rounded-3xl p-6 flex flex-col items-center justify-between shadow-xl">
+            <!-- 左側：QR Code 掃描加入卡片 (lg:col-span-4) -->
+            <section id="qr-join-panel" class="lg:col-span-4 bg-slate-900/90 border border-slate-800 rounded-3xl p-5 flex flex-col items-center justify-between shadow-xl">
                 <div class="text-center w-full">
-                    <span class="inline-block px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold mb-2">
-                        STEP 1. 掃描加入戰局
+                    <span class="inline-block px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-300 text-xs font-bold mb-1.5 border border-indigo-500/30">
+                        📱 手機相機掃描立即參戰
                     </span>
-                    <h2 class="text-xl font-black text-white mb-1">手機掃碼立即參賽</h2>
-                    <p class="text-slate-400 text-xs mb-4">設定名稱、頭像並選擇你的隊伍</p>
-                    
-                    <!-- QR Code 容器 -->
-                    <div class="bg-white p-4 rounded-2xl inline-block shadow-2xl mx-auto mb-3 relative group">
-                        <canvas id="qrcode-canvas" width="200" height="200" class="mx-auto block rounded-lg"></canvas>
-                        <img id="qrcode-fallback" class="hidden mx-auto w-[200px] h-[200px] rounded-lg" alt="掃描加入 QR Code" />
-                    </div>
+                    <h2 class="text-xl font-black text-white">掃描 QR Code 加入競賽</h2>
+                    <p class="text-xs text-slate-400 mt-1">可自訂專屬頭像、暱稱並選擇第一桌～第六桌</p>
+                </div>
 
-                    <!-- 網址環境說明與自訂輸入框 -->
-                    <div class="w-full max-w-xs mx-auto mt-1 text-left">
-                        <label class="block text-[11px] text-slate-400 mb-1 flex justify-between items-center">
-                            <span>正式活動網址 (自動偵測或手動貼上)：</span>
-                            <span id="url-env-badge" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-amber-400">偵測中</span>
-                        </label>
-                        <input type="text" id="custom-base-url" 
-                            class="w-full bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 font-mono outline-none transition"
-                            placeholder="請貼上部署後的正式網址 (https://...)">
-                        <p id="sandbox-url-hint" class="hidden text-[11px] text-amber-300/90 mt-1.5 leading-relaxed bg-amber-500/10 border border-amber-500/30 rounded-lg p-2">
-                            📌 目前為預覽視窗。將此檔案上傳至正式網站（如 GitHub Pages、Vercel、Netlify）後開啟，此處將自動鎖定您的正式網址並生成可多人連線的 QR Code！
-                        </p>
-                    </div>
-
-                    <!-- 複製連結與下載 QR Code 按鈕 -->
-                    <div class="mt-3 flex justify-center gap-2">
-                        <button id="btn-copy-link" class="text-xs px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold border border-slate-700 transition inline-flex items-center gap-1.5">
-                            <span>🔗 複製網址</span>
-                        </button>
-                        <button id="btn-download-qr" class="text-xs px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold border border-amber-500/40 transition inline-flex items-center gap-1.5">
-                            <span>📥 下載 QR Code</span>
-                        </button>
+                <!-- QR Code 顯示框 -->
+                <div class="my-3 relative group">
+                    <div class="absolute -inset-2 bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 rounded-3xl blur opacity-40 group-hover:opacity-70 transition"></div>
+                    <div class="relative bg-white p-3.5 rounded-2xl shadow-2xl flex flex-col items-center justify-center min-w-[228px] min-h-[228px]">
+                        <canvas id="qr-canvas" class="w-48 h-48 block rounded-lg"></canvas>
+                        <img id="qr-fallback-img" alt="加入遊戲 QR Code" class="hidden w-48 h-48 rounded-lg" />
+                        <div class="mt-2 text-slate-900 font-black text-xs tracking-wider bg-slate-100 px-3 py-1 rounded-full border border-slate-200">
+                            房間代碼：<span id="display-room-id" class="text-indigo-600 text-sm">----</span>
+                        </div>
                     </div>
                 </div>
 
-                <!-- 總參賽人數統計 -->
-                <div class="w-full mt-4 pt-3 border-t border-slate-800 flex justify-between items-center text-sm">
-                    <span class="text-slate-400">目前線上參賽人數</span>
-                    <span class="text-2xl font-black text-white"><span id="total-players-count" class="text-amber-400">0</span> 人</span>
+                <!-- 網址狀態與部署網址提示框 -->
+                <div class="w-full space-y-2.5 bg-slate-950/90 p-3.5 rounded-2xl border border-slate-800">
+                    <div id="env-status-banner" class="text-[11px] leading-relaxed rounded-xl p-2.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-200">
+                        ✅ 已自動偵測正式網頁網址，手機掃描即可連線加入！
+                    </div>
+
+                    <div>
+                        <div class="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+                            <span>目前 QR Code 連線網址：</span>
+                            <button id="btn-reset-url" type="button" class="text-indigo-400 hover:underline hidden">恢復預設</button>
+                        </div>
+                        <input id="custom-base-url" type="url" placeholder="輸入正式網頁網址 (例如 https://xxx.github.io/...)"
+                            class="w-full bg-slate-900 border border-slate-700 focus:border-indigo-500 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none" />
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <button id="btn-copy-url" type="button" class="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-slate-700 transition flex items-center justify-center gap-1.5">
+                            📋 複製網址
+                        </button>
+                        <button id="btn-download-qr" type="button" class="py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition flex items-center justify-center gap-1.5 shadow">
+                            📥 下載 QR Code
+                        </button>
+                    </div>
                 </div>
-            </div>
+            </section>
 
-            <!-- 右側：第一組到第六組即時競賽長條圖與成員列表 (佔 8 欄) -->
-            <div class="lg:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-3.5 content-center" id="teams-board">
-                <!-- 六個組別的長條圖卡片將由 JS 動態渲染 -->
-            </div>
-        </div>
+            <!-- 右側：第一桌到第六桌即時動態長條圖計分板 -->
+            <section id="teams-board" class="lg:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-4 content-start">
+                <!-- 由 JavaScript 動態渲染第一桌～第六桌長條圖卡片 -->
+            </section>
+        </main>
     </div>
 
-    <!-- 比賽結束頒獎台彈窗 (投影布幕用) -->
-    <div id="winner-modal" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
-        <div class="bg-slate-900 border-2 border-amber-500/50 rounded-3xl max-w-2xl w-full p-6 md:p-8 text-center shadow-2xl relative overflow-hidden">
-            <div class="text-6xl mb-3">🏆</div>
-            <h2 class="text-3xl md:text-4xl font-black text-amber-400 mb-2">時間到！比賽結果出爐</h2>
-            <p id="winner-subtitle" class="text-slate-300 text-lg mb-6">恭喜優勝隊伍獲得最高搖晃次數！</p>
-            
-            <!-- 排名列表 -->
-            <div id="final-rankings" class="space-y-2.5 mb-8 text-left max-h-[50vh] overflow-y-auto no-scrollbar">
-                <!-- 動態生成排名 -->
-            </div>
-
-            <button id="btn-close-winner-modal" class="px-8 py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-lg shadow-lg transition transform active:scale-95">
-                返回大螢幕看板
-            </button>
-        </div>
-    </div>
-
-    <!-- 開賽 3-2-1-GO 全螢幕倒數遮罩 -->
-    <div id="countdown-overlay" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex flex-col items-center justify-center pointer-events-none">
-        <div id="countdown-number" class="text-9xl md:text-[12rem] font-black text-transparent bg-clip-text bg-gradient-to-b from-amber-300 via-orange-500 to-rose-600 drop-shadow-[0_0_35px_rgba(245,158,11,0.8)] transition-transform duration-200">
+    <!-- ===================================================================== -->
+    <!-- 全螢幕「3、2、1、GO!」開場倒數遮罩                                     -->
+    <!-- ===================================================================== -->
+    <div id="countdown-overlay" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center">
+        <div class="text-slate-300 text-xl md:text-2xl font-bold mb-4 tracking-widest">準備好你的手機，即將開搖！</div>
+        <div id="countdown-number" class="text-8xl md:text-[11rem] font-black text-transparent bg-clip-text bg-gradient-to-b from-amber-300 via-orange-400 to-rose-500 drop-shadow-[0_0_40px_rgba(251,191,36,0.6)]">
             3
         </div>
-        <div class="text-xl md:text-2xl font-black text-white tracking-widest mt-4">準備握緊手機！</div>
     </div>
 
-    <!-- ========================================== -->
-    <!-- 視角 2: 手機參賽者端 (設定資料 & 搖手機計數) -->
-    <!-- ========================================== -->
-    <div id="player-view" class="hidden min-h-screen flex flex-col justify-between p-4 max-w-md mx-auto">
-        
-        <!-- 頂部導覽 -->
-        <div class="flex justify-between items-center py-2">
+    <!-- ===================================================================== -->
+    <!-- 視角 B：手機參賽者端 (掃碼後進入)                                     -->
+    <!-- ===================================================================== -->
+    <div id="player-view" class="hidden min-h-screen flex flex-col max-w-md mx-auto p-4 pb-10">
+        <!-- 頂部狀態列 -->
+        <div class="flex items-center justify-between bg-slate-900/90 border border-slate-800 rounded-2xl px-4 py-3 mb-4">
             <div class="flex items-center gap-2">
-                <span class="text-2xl">⚡</span>
-                <span class="font-black text-lg tracking-wide">瘋狂搖一搖</span>
-                <span id="player-room-badge" class="text-xs font-mono bg-slate-800 text-amber-400 px-2 py-0.5 rounded border border-slate-700">房號: ----</span>
+                <span class="text-xl">📱</span>
+                <div>
+                    <div class="text-xs text-slate-400">房間代碼</div>
+                    <div id="player-room-badge" class="text-sm font-black text-indigo-400">----</div>
+                </div>
             </div>
-            <!-- 僅在主持人主動從大螢幕切換至手機端測試時顯示；透過 QR Code 掃碼進入時強制隱藏 -->
-            <button id="btn-switch-to-host" class="hidden text-xs px-3 py-1.5 rounded-lg bg-slate-800 text-slate-400 border border-slate-700">
+            <button id="btn-switch-to-host" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300 border border-slate-700">
                 🖥️ 投影幕
             </button>
         </div>
 
-        <!-- 步驟 A：玩家設定表單 (未加入時顯示) -->
-        <div id="player-setup-card" class="bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-2xl my-auto">
-            <h2 class="text-2xl font-black text-center mb-1">建立參賽角色</h2>
-            <p class="text-slate-400 text-xs text-center mb-4">設定你的頭像、名稱與所屬組別</p>
-
-            <!-- 房間代碼確認欄 (支援手動輸入 4 碼房號加入) -->
-            <div class="mb-4 bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between">
-                <span class="text-xs font-bold text-slate-400">🎯 比賽房間代碼：</span>
-                <input type="text" id="player-room-input" maxlength="6" class="w-24 bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-lg px-2 py-1 text-center font-mono font-black text-amber-400 uppercase outline-none" />
+        <!-- 步驟 1：設定名稱、頭像與所屬桌次 -->
+        <div id="player-setup-card" class="bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-2xl space-y-5">
+            <div class="text-center">
+                <h2 class="text-2xl font-black text-white">建立參賽者資料</h2>
+                <p class="text-xs text-slate-400 mt-1">設定你的專屬造型與所屬桌次，準備為全桌爭光！</p>
             </div>
 
-            <!-- 1. 選擇頭像 -->
-            <div class="mb-4">
-                <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">1. 選擇專屬頭像</label>
+            <!-- 房間代碼輸入框 (支援手動輸入房號加入) -->
+            <div class="bg-slate-950/80 p-3 rounded-2xl border border-slate-800 flex items-center justify-between gap-3">
+                <label for="input-room-code" class="text-xs font-bold text-slate-400 whitespace-nowrap">🔑 房間代碼</label>
+                <input id="input-room-code" type="text" maxlength="6" placeholder="輸入4碼房號"
+                    class="w-28 bg-slate-900 border border-slate-700 focus:border-indigo-500 rounded-xl px-3 py-1.5 text-center font-black uppercase tracking-widest text-indigo-300 outline-none text-sm" />
+            </div>
+
+            <!-- 選擇頭像 -->
+            <div>
+                <label class="block text-xs font-bold text-slate-300 mb-2">1. 選擇你的頭像</label>
                 <div id="avatar-selector" class="grid grid-cols-6 gap-2">
                     <!-- JS 動態生成頭像按鈕 -->
                 </div>
             </div>
 
-            <!-- 2. 輸入名稱 -->
-            <div class="mb-4">
-                <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">2. 輸入你的暱稱</label>
-                <input type="text" id="player-name-input" maxlength="10" placeholder="例如：閃電手、搖滾王..." 
-                    class="w-full bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-xl px-4 py-2.5 text-white font-bold outline-none transition">
+            <!-- 輸入名稱 -->
+            <div>
+                <label for="player-name-input" class="block text-xs font-bold text-slate-300 mb-2">2. 輸入參賽暱稱</label>
+                <input id="player-name-input" type="text" maxlength="10" placeholder="例如：第三桌戰神、搖擺王..."
+                    class="w-full bg-slate-950 border border-slate-700 focus:border-indigo-500 rounded-2xl px-4 py-3 text-white font-bold outline-none transition" />
             </div>
 
-            <!-- 3. 選擇組別 -->
-            <div class="mb-5">
-                <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">3. 選擇所屬組別 (第一組～第六組)</label>
-                <div id="team-selector" class="grid grid-cols-2 gap-2">
-                    <!-- JS 動態生成第一組到第六組選擇卡片 -->
+            <!-- 選擇桌次 (第一桌到第六桌) -->
+            <div>
+                <label class="block text-xs font-bold text-slate-300 mb-2">3. 選擇所屬桌次 (第一桌～第六桌)</label>
+                <div id="team-selector" class="grid grid-cols-2 gap-2.5">
+                    <!-- JS 動態生成第一桌～第六桌按鈕 -->
                 </div>
             </div>
 
-            <!-- 加入按鈕 -->
-            <button id="btn-join-game" class="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-500 to-pink-600 hover:from-amber-400 hover:to-pink-500 text-white font-black text-lg shadow-lg shadow-pink-500/25 transition transform active:scale-95">
-                加入比賽戰局！
+            <button id="btn-join-game" type="button" class="w-full py-4 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-black text-lg shadow-lg shadow-indigo-600/30 transition transform active:scale-95">
+                ✨ 確認加入賽場
             </button>
         </div>
 
-        <!-- 步驟 B：玩家遊戲與搖晃畫面 (已加入後顯示) -->
-        <div id="player-game-card" class="hidden flex-1 flex flex-col justify-between my-2">
-            <!-- 玩家資訊卡 -->
-            <div id="player-badge" class="bg-slate-900 border-2 border-slate-700 rounded-2xl p-4 flex items-center justify-between shadow-lg">
+        <!-- 步驟 2：等待與搖晃計數主畫面 -->
+        <div id="player-play-card" class="hidden flex-1 flex flex-col justify-between bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-2xl">
+            <!-- 玩家資訊標頭 -->
+            <div class="flex items-center justify-between bg-slate-950/80 p-3.5 rounded-2xl border border-slate-800">
                 <div class="flex items-center gap-3">
-                    <div id="my-avatar-display" class="text-4xl bg-slate-800 w-14 h-14 rounded-2xl flex items-center justify-center">🐶</div>
+                    <div id="my-avatar-display" class="w-12 h-12 rounded-2xl bg-slate-800 flex items-center justify-center text-3xl shadow">
+                        🐶
+                    </div>
                     <div>
-                        <div class="flex items-center gap-2">
-                            <span id="my-name-display" class="font-black text-lg text-white">玩家名稱</span>
+                        <div id="my-name-display" class="font-black text-white text-base">玩家</div>
+                        <div id="my-team-badge" class="inline-block text-xs font-bold px-2.5 py-0.5 rounded-full mt-0.5">
+                            第一桌
                         </div>
-                        <span id="my-team-badge" class="inline-block text-xs font-bold px-2.5 py-0.5 rounded-md mt-1 bg-rose-500/20 text-rose-400">
-                            1️⃣ 第一組
-                        </span>
                     </div>
                 </div>
-                <button id="btn-edit-profile" class="text-xs px-3 py-2 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700">
-                    ✏️ 修改
+                <button id="btn-edit-profile" type="button" class="text-xs text-slate-400 hover:text-white underline px-2 py-1">
+                    修改資料
                 </button>
             </div>
 
-            <!-- 中央計數與搖晃互動區 -->
-            <div class="my-auto py-4 flex flex-col items-center justify-center text-center">
-                <!-- 狀態提示橫幅 -->
-                <div id="player-status-banner" class="mb-4 px-5 py-2 rounded-full bg-slate-800 border border-slate-700 text-amber-400 font-bold text-sm">
-                    ⏳ 等待大螢幕主持人開始比賽...
+            <!-- iOS 體感權限授權提示按鈕 -->
+            <div id="ios-permission-box" class="hidden my-3 bg-amber-500/15 border border-amber-500/40 rounded-2xl p-3 text-center">
+                <p class="text-xs text-amber-200 mb-2">iPhone / iPad 需點擊下方按鈕開啟體感搖晃偵測：</p>
+                <button id="btn-request-motion" type="button" class="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-black text-xs shadow">
+                    📲 允許體感搖晃權限
+                </button>
+            </div>
+
+            <!-- 遊戲狀態與個人/同桌分數 -->
+            <div class="my-4 text-center space-y-3">
+                <div id="player-status-banner" class="inline-block px-4 py-1.5 rounded-full bg-slate-800 text-slate-300 text-sm font-bold">
+                    ⏳ 等待主持人開始比賽...
                 </div>
 
-                <!-- 個人得分大數字 -->
-                <div class="text-slate-400 text-xs font-bold tracking-widest uppercase mb-1">我的貢獻次數</div>
-                <div id="my-score-display" class="text-7xl md:text-8xl font-black font-mono text-white tracking-tight mb-6 transition-transform">
-                    0
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="bg-slate-950/90 p-3 rounded-2xl border border-slate-800">
+                        <div class="text-xs text-slate-400">我的搖晃次數</div>
+                        <div id="my-score-display" class="text-4xl font-black text-white tabular-nums mt-1">0</div>
+                    </div>
+                    <div class="bg-slate-950/90 p-3 rounded-2xl border border-slate-800">
+                        <div class="text-xs text-slate-400">同桌目前總分</div>
+                        <div id="my-team-score-display" class="text-4xl font-black text-amber-400 tabular-nums mt-1">0</div>
+                    </div>
                 </div>
+            </div>
 
-                <!-- 巨大搖晃感應區 / 點擊備用按鈕 -->
-                <button id="shake-trigger-btn" class="w-56 h-56 rounded-full bg-gradient-to-b from-slate-800 to-slate-900 border-4 border-slate-700 shadow-2xl flex flex-col items-center justify-center gap-2 active:scale-95 transition-all select-none">
-                    <span id="shake-icon" class="text-6xl">📱</span>
-                    <span id="shake-btn-text" class="font-black text-lg text-slate-300">用力搖晃手機！</span>
-                    <span class="text-xs text-slate-500">(或快速點擊此圓鈕)</span>
-                </button>
-
-                <!-- iOS 權限請求提示按鈕 -->
-                <button id="btn-request-motion" class="hidden mt-5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold shadow-lg animate-bounce">
-                    🔓 點此開啟手機搖晃體感權限
+            <!-- 超大搖晃互動圓鈕 -->
+            <div class="flex flex-col items-center justify-center my-2">
+                <button id="btn-shake-tap" type="button" class="relative w-52 h-52 rounded-full bg-gradient-to-tr from-indigo-600 via-purple-600 to-pink-500 flex flex-col items-center justify-center text-white shadow-[0_0_40px_rgba(99,102,241,0.45)] active:scale-90 transition-transform select-none border-4 border-white/20">
+                    <span id="shake-hand-icon" class="text-6xl mb-1 animate-shake-icon">📳</span>
+                    <span class="text-xl font-black tracking-wide">用力搖手機！</span>
+                    <span class="text-[11px] text-white/80 mt-0.5">(或快速點擊此鈕)</span>
                 </button>
             </div>
 
-            <!-- 底部隊伍即時總分預覽 -->
-            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex justify-between items-center">
-                <span class="text-xs text-slate-400 font-bold">所屬隊伍目前總分</span>
-                <span id="my-team-total-score" class="text-xl font-black font-mono text-amber-400">0</span>
+            <!-- 底部體感靈敏度狀態提示 -->
+            <div class="text-center text-xs text-slate-400 mt-2">
+                體感感測器：<span id="sensor-status-text" class="text-emerald-400 font-bold">已就緒</span>
             </div>
-        </div>
-
-        <div class="text-center text-[11px] text-slate-600 py-1">
-            提示：比賽開始後，握緊手機上下快速搖晃即可累計分數！
         </div>
     </div>
 
-    <!-- Firebase Realtime Database SDK 與遊戲核心邏輯 -->
+    <!-- ===================================================================== -->
+    <!-- 比賽結束：全螢幕頒獎台與 MVP 結算彈窗                                 -->
+    <!-- ===================================================================== -->
+    <div id="result-modal" class="hidden fixed inset-0 z-40 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-slate-900 border-2 border-amber-500/50 rounded-3xl max-w-2xl w-full p-6 md:p-8 shadow-2xl text-center space-y-6 relative overflow-hidden">
+            <div class="absolute top-0 inset-x-0 h-2 bg-gradient-to-r from-rose-500 via-amber-400 to-emerald-500"></div>
+            
+            <div>
+                <span class="inline-block px-4 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-black tracking-widest uppercase mb-2">
+                    🎉 比賽時間到！最終戰績揭曉 🎉
+                </span>
+                <h2 id="winner-title" class="text-3xl md:text-5xl font-black text-white">
+                    🏆 冠軍：第一桌
+                </h2>
+                <p id="winner-subtitle" class="text-amber-400 font-bold text-lg mt-1">
+                    全桌總計搖晃 0 次！
+                </p>
+            </div>
+
+            <!-- 六桌最終排名長條圖列表 -->
+            <div id="podium-list" class="space-y-2.5 text-left max-h-[50vh] overflow-y-auto pr-1">
+                <!-- JS 動態生成第一名到第六名排行 -->
+            </div>
+
+            <div class="pt-2 flex justify-center gap-3">
+                <button id="btn-close-modal" type="button" class="px-8 py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-base shadow-lg transition">
+                    關閉戰績榜
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- Firebase Realtime Database 設定彈窗 (右下角狀態列可開啟)               -->
+    <!-- ===================================================================== -->
+    <div id="firebase-modal" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-lg font-black text-white flex items-center gap-2">
+                    🔥 Firebase Realtime Database 連線設定
+                </h3>
+                <button id="btn-close-fb-modal" type="button" class="text-slate-400 hover:text-white text-xl font-bold px-2">✕</button>
+            </div>
+            <p class="text-xs text-slate-400 leading-relaxed">
+                已預設載入專案 <strong class="text-emerald-400">game-98d70</strong> 的 Realtime Database 連線資訊。如需更換其他資料庫，可貼上新的設定。
+            </p>
+
+            <div>
+                <label class="block text-xs font-bold text-slate-300 mb-1">貼上 Firebase 專案設定 (JSON 或 JS 物件)</label>
+                <textarea id="fb-config-input" rows="5" placeholder='貼上包含 apiKey 與 databaseURL 的設定...'
+                    class="w-full bg-slate-950 border border-slate-700 focus:border-indigo-500 rounded-2xl p-3 text-xs font-mono text-emerald-300 outline-none"></textarea>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-400 mb-1">Database URL (必填)</label>
+                    <input id="fb-db-url-input" type="url" placeholder="https://xxx-default-rtdb.firebaseio.com"
+                        class="w-full bg-slate-950 border border-slate-700 focus:border-indigo-500 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none" />
+                </div>
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-400 mb-1">API Key (必填)</label>
+                    <input id="fb-api-key-input" type="text" placeholder="AIzaSy..."
+                        class="w-full bg-slate-950 border border-slate-700 focus:border-indigo-500 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none" />
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-2">
+                <button id="btn-clear-fb-config" type="button" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">
+                    恢復預設資料庫
+                </button>
+                <button id="btn-save-fb-config" type="button" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white text-xs font-black shadow-lg">
+                    ✅ 套用並重新連線
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 右下角即時資料庫連線狀態列 -->
+    <div id="rtdb-status-bar" class="fixed bottom-3 right-3 z-30 flex items-center gap-2 bg-slate-900/90 border border-slate-800 px-3 py-1.5 rounded-full text-[11px] text-slate-400 shadow-lg backdrop-blur">
+        <span id="rtdb-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+        <span id="rtdb-status-text">連線 Realtime DB 中...</span>
+        <button id="btn-open-fb-modal" type="button" class="ml-1 text-indigo-400 hover:text-indigo-300 font-bold underline">⚙️ DB設定</button>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 核心邏輯與 Firebase Realtime Database 多人同步引擎                     -->
+    <!-- ===================================================================== -->
     <script type="module">
-        import { initializeApp, getApps, deleteApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getDatabase, ref, set, update, onValue, off } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, updateDoc, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getDatabase, ref, set, update, onValue, onDisconnect } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
 
         // ==========================================
-        // 1. 系統設定與常數定義 (第一組到第六組)
+        // 1. 系統設定與常數定義 (第一桌到第六桌)
         // ==========================================
-        const GAME_DURATION = 30; // 比賽時間 30 秒
+        let selectedDuration = 10; // 預設 10 秒試玩版，可切換為 60 秒正式版
         const AVATARS = ['🐶', '🐱', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐸', '🐵', '🦄', '🦖'];
+        
         const TEAMS = {
-            team1: {
-                id: 'team1',
-                name: '第一組',
-                icon: '1️⃣',
-                colorClass: 'from-rose-600 to-red-500',
-                bgClass: 'bg-rose-500/20',
-                borderClass: 'border-rose-500',
-                textClass: 'text-rose-400',
-                barColor: '#f43f5e'
+            t1: {
+                id: 't1',
+                name: '第一桌',
+                emoji: '1️⃣',
+                barGradient: 'from-rose-600 via-red-500 to-orange-500',
+                borderClass: 'border-rose-500/40',
+                badgeBg: 'bg-rose-500/20 text-rose-300 border border-rose-500/40',
+                btnActive: 'bg-rose-600 border-rose-400 text-white shadow-lg shadow-rose-600/30',
+                textAccent: 'text-rose-400'
             },
-            team2: {
-                id: 'team2',
-                name: '第二組',
-                icon: '2️⃣',
-                colorClass: 'from-blue-600 to-cyan-500',
-                bgClass: 'bg-blue-500/20',
-                borderClass: 'border-blue-500',
-                textClass: 'text-blue-400',
-                barColor: '#3b82f6'
+            t2: {
+                id: 't2',
+                name: '第二桌',
+                emoji: '2️⃣',
+                barGradient: 'from-blue-600 via-sky-500 to-cyan-400',
+                borderClass: 'border-sky-500/40',
+                badgeBg: 'bg-sky-500/20 text-sky-300 border border-sky-500/40',
+                btnActive: 'bg-sky-600 border-sky-400 text-white shadow-lg shadow-sky-600/30',
+                textAccent: 'text-sky-400'
             },
-            team3: {
-                id: 'team3',
-                name: '第三組',
-                icon: '3️⃣',
-                colorClass: 'from-amber-500 to-yellow-400',
-                bgClass: 'bg-amber-500/20',
-                borderClass: 'border-amber-400',
-                textClass: 'text-amber-300',
-                barColor: '#f59e0b'
+            t3: {
+                id: 't3',
+                name: '第三桌',
+                emoji: '3️⃣',
+                barGradient: 'from-amber-500 via-yellow-400 to-lime-400',
+                borderClass: 'border-amber-500/40',
+                badgeBg: 'bg-amber-500/20 text-amber-300 border border-amber-500/40',
+                btnActive: 'bg-amber-500 border-amber-300 text-slate-950 shadow-lg shadow-amber-500/30',
+                textAccent: 'text-amber-400'
             },
-            team4: {
-                id: 'team4',
-                name: '第四組',
-                icon: '4️⃣',
-                colorClass: 'from-emerald-600 to-green-500',
-                bgClass: 'bg-emerald-500/20',
-                borderClass: 'border-emerald-500',
-                textClass: 'text-emerald-400',
-                barColor: '#10b981'
+            t4: {
+                id: 't4',
+                name: '第四桌',
+                emoji: '4️⃣',
+                barGradient: 'from-emerald-600 via-green-500 to-teal-400',
+                borderClass: 'border-emerald-500/40',
+                badgeBg: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40',
+                btnActive: 'bg-emerald-600 border-emerald-400 text-white shadow-lg shadow-emerald-600/30',
+                textAccent: 'text-emerald-400'
             },
-            team5: {
-                id: 'team5',
-                name: '第五組',
-                icon: '5️⃣',
-                colorClass: 'from-purple-600 to-violet-500',
-                bgClass: 'bg-purple-500/20',
-                borderClass: 'border-purple-500',
-                textClass: 'text-purple-400',
-                barColor: '#a855f7'
+            t5: {
+                id: 't5',
+                name: '第五桌',
+                emoji: '5️⃣',
+                barGradient: 'from-purple-600 via-violet-500 to-fuchsia-500',
+                borderClass: 'border-purple-500/40',
+                badgeBg: 'bg-purple-500/20 text-purple-300 border border-purple-500/40',
+                btnActive: 'bg-purple-600 border-purple-400 text-white shadow-lg shadow-purple-600/30',
+                textAccent: 'text-purple-400'
             },
-            team6: {
-                id: 'team6',
-                name: '第六組',
-                icon: '6️⃣',
-                colorClass: 'from-orange-600 to-amber-500',
-                bgClass: 'bg-orange-500/20',
-                borderClass: 'border-orange-500',
-                textClass: 'text-orange-400',
-                barColor: '#f97316'
+            t6: {
+                id: 't6',
+                name: '第六桌',
+                emoji: '6️⃣',
+                barGradient: 'from-pink-600 via-rose-400 to-amber-300',
+                borderClass: 'border-pink-500/40',
+                badgeBg: 'bg-pink-500/20 text-pink-300 border border-pink-500/40',
+                btnActive: 'bg-pink-600 border-pink-400 text-white shadow-lg shadow-pink-600/30',
+                textAccent: 'text-pink-400'
             }
         };
 
-        // 狀態變數
-        let app, rtdb, auth, currentUser;
-        let isOfflineDemoMode = false;
-        const USER_PROVIDED_KEY = "BAJHMFJy2hB1FHXUuCsX7lnbYbm2Qe-XTPHbJdKaVlGHSqjsA3SAivuiAqWKGn9Xu1ottRmxaSE2Wu7sheNmo-w";
-        
-        // 預設內建您的正式 Firebase Realtime Database 設定 (game-98d70)
+        // 網址參數解析
+        const urlParams = new URLSearchParams(window.location.search);
+        const isLockedPlayerRole = urlParams.get('role') === 'player'; // 透過 QR Code 掃碼進來鎖定為參賽者端
+        let currentRole = isLockedPlayerRole ? 'player' : 'host';
+        let roomId = (urlParams.get('room') || '').toUpperCase();
+        if (!roomId) {
+            roomId = Math.random().toString(36).substring(2, 6).toUpperCase();
+        }
+
+        // 玩家本機狀態
+        let myPlayerId = localStorage.getItem('shake_player_id') || ('p_' + Math.random().toString(36).substring(2, 10));
+        localStorage.setItem('shake_player_id', myPlayerId);
+        let myProfile = {
+            name: localStorage.getItem('shake_player_name') || '',
+            avatar: localStorage.getItem('shake_player_avatar') || '🐶',
+            team: localStorage.getItem('shake_player_team') || 't1',
+            joined: false
+        };
+        if (!TEAMS[myProfile.team]) myProfile.team = 't1';
+
+        let myLocalScore = 0;
+        let lastSyncedScore = 0;
+        let syncTimer = null;
+
+        // 遊戲同步資料
+        let gameState = {
+            status: 'waiting', // 'waiting' | 'playing' | 'finished'
+            endTime: 0,
+            duration: selectedDuration
+        };
+        let playersMap = {};
+        let hostTimerInterval = null;
+        let playerTimerInterval = null;
+
+        // Firebase 連線狀態 (內建 game-98d70 正式專案 Realtime Database 設定)
         const DEFAULT_FIREBASE_CONFIG = {
             apiKey: "AIzaSyASSXZ3KRstyOR_vjBfLbXPk4U-zcCNuqk",
             authDomain: "game-98d70.firebaseapp.com",
@@ -418,320 +533,136 @@
             storageBucket: "game-98d70.firebasestorage.app",
             messagingSenderId: "280721103431",
             appId: "1:280721103431:web:4423193779fdd8d4e66f62",
-            vapidKey: USER_PROVIDED_KEY
-        };
-        let customFirebaseConfig = { ...DEFAULT_FIREBASE_CONFIG };
-        let activeRoomRef = null;
-        let activePlayersRef = null;
-        const appId = 'game-98d70-shake-battle';
-        
-        // 解析網址參數 (?room=XXXX&role=player&cfg=...)
-        const urlParams = new URLSearchParams(window.location.search);
-        let roomId = urlParams.get('room') || Math.random().toString(36).substring(2, 6).toUpperCase();
-        // 鎖定 QR Code 參賽者權限：若網址帶有 role=player，禁止切換成投影幕視角
-        const isLockedPlayerMode = urlParams.get('role') === 'player';
-        let currentRole = isLockedPlayerMode ? 'player' : 'host';
-
-        if (urlParams.get('cfg')) {
-            try {
-                customFirebaseConfig = JSON.parse(atob(urlParams.get('cfg')));
-            } catch (e) {
-                console.warn('網址 cfg 參數解析失敗:', e);
-            }
-        }
-
-        // 遊戲同步資料
-        let gameState = {
-            status: 'waiting', // 'waiting' | 'playing' | 'finished'
-            endTime: 0,
-            duration: GAME_DURATION
-        };
-        let playersMap = {};
-        
-        // 本地玩家狀態
-        let myProfile = {
-            id: '',
-            name: '',
-            avatar: AVATARS[0],
-            team: 'team1',
-            score: 0,
-            joined: false
+            vapidKey: "BAJHMFJy2hB1FHXUuCsX7lnbYbm2Qe-XTPHbJdKaVlGHSqjsA3SAivuiAqWKGn9Xu1ottRmxaSE2Wu7sheNmo-w"
         };
 
-        // 計時器與同步節流變數
-        let hostTimerInterval = null;
-        let botInterval = null;
-        let lastSyncTime = 0;
-        let pendingSync = false;
-        let lastShakeTime = 0;
-        let motionPermissionGranted = false;
+        let db = null;
+        let rtdb = null;
+        let auth = null;
+        let currentUser = null;
+        let useRtdb = false;
+        let useCloud = false;
+        let roomListenersUnsub = [];
+        const rawAppId = typeof __app_id !== 'undefined' ? __app_id : 'shake-battle-game';
+        // 過濾 Firebase Realtime Database 路徑禁止的字元 (".", "#", "$", "[", "]")
+        const appId = String(rawAppId).replace(/[.#$\[\]]/g, '_');
 
         // ==========================================
-        // 2. 音效引擎 (Tone.js 合成音效，無需外部音檔)
+        // 2. Web Audio API 遊戲音效產生器
         // ==========================================
-        let synth = null;
-        function initAudio() {
-            if (!synth && typeof Tone !== 'undefined') {
-                synth = new Tone.PolySynth(Tone.Synth).toDestination();
-            }
-        }
-        function playSound(type) {
+        let audioCtx = null;
+        function playTone(freq, type = 'sine', duration = 0.12, vol = 0.15) {
             try {
-                initAudio();
-                if (!synth) return;
-                if (Tone.context.state !== 'running') Tone.start();
-                
-                if (type === 'shake') {
-                    synth.triggerAttackRelease("C5", "32n", undefined, 0.2);
-                } else if (type === 'tick') {
-                    synth.triggerAttackRelease("A4", "16n", undefined, 0.4);
-                } else if (type === 'start') {
-                    const now = Tone.now();
-                    synth.triggerAttackRelease("C4", "8n", now);
-                    synth.triggerAttackRelease("E4", "8n", now + 0.1);
-                    synth.triggerAttackRelease("G4", "8n", now + 0.2);
-                    synth.triggerAttackRelease("C5", "4n", now + 0.3);
-                } else if (type === 'finish') {
-                    const now = Tone.now();
-                    synth.triggerAttackRelease(["C4", "E4", "G4", "C5"], "2n", now);
-                }
-            } catch (e) {
-                // 忽略瀏覽器自動播放限制錯誤
-            }
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + duration);
+            } catch (e) {}
         }
 
-        // ==========================================
-        // 3. UI 輔助工具 (自訂 Toast 通知，絕不使用 alert)
-        // ==========================================
-        function showToast(message, type = 'info') {
-            const container = document.getElementById('toast-container');
-            const toast = document.createElement('div');
-            const bgColors = {
-                info: 'bg-slate-800 border-slate-600 text-white',
-                success: 'bg-emerald-900/95 border-emerald-500 text-emerald-100',
-                warning: 'bg-amber-900/95 border-amber-500 text-amber-100',
-                error: 'bg-rose-900/95 border-rose-500 text-rose-100'
-            };
-            toast.className = `px-4 py-3 rounded-xl border shadow-xl text-sm font-bold text-center transition-all duration-300 transform translate-y-0 ${bgColors[type] || bgColors.info}`;
-            toast.textContent = message;
-            container.appendChild(toast);
-
-            setTimeout(() => {
-                toast.style.opacity = '0';
-                toast.style.transform = 'translateY(-10px)';
-                setTimeout(() => toast.remove(), 300);
-            }, 3000);
+        function playShakeSound() {
+            playTone(520 + Math.random() * 260, 'triangle', 0.08, 0.12);
         }
 
-        function updateConnectionStatus(connected, text) {
-            const dot = document.getElementById('status-dot');
-            const statusText = document.getElementById('status-text');
-            dot.className = `w-2 h-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-amber-400'}`;
-            statusText.textContent = text;
-        }
-
-        // 彈窗開啟/關閉與 Firebase Realtime Database 設定解析
-        function initFirebaseConfigModal() {
-            const modal = document.getElementById('fb-config-modal');
-            const input = document.getElementById('fb-config-input');
-            
-            document.getElementById('btn-open-fb-config').onclick = () => {
-                if (isLockedPlayerMode) return;
-                if (customFirebaseConfig) {
-                    input.value = JSON.stringify(customFirebaseConfig, null, 2);
-                }
-                modal.classList.remove('hidden');
-            };
-            document.getElementById('btn-close-fb-config').onclick = () => {
-                modal.classList.add('hidden');
-            };
-            document.getElementById('btn-clear-fb-config').onclick = async () => {
-                customFirebaseConfig = { ...DEFAULT_FIREBASE_CONFIG };
-                input.value = JSON.stringify(DEFAULT_FIREBASE_CONFIG, null, 2);
-                modal.classList.add('hidden');
-                await initBackend();
-                updateQRCodeDisplay();
-                showToast('已恢復為 game-98d70 預設連線設定', 'info');
-            };
-            document.getElementById('btn-save-fb-config').onclick = async () => {
-                const rawText = input.value.trim();
-                if (!rawText) {
-                    showToast('⚠️ 請貼上 Firebase 設定內容', 'warning');
-                    return;
-                }
-                try {
-                    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-                    if (!jsonMatch) throw new Error('找不到有效的設定物件');
-                    const normalizedJson = jsonMatch[0]
-                        .replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":')
-                        .replace(/'/g, '"')
-                        .replace(/,\s*}/g, '}');
-                    const parsed = JSON.parse(normalizedJson);
-                    if (!parsed.databaseURL || parsed.databaseURL.includes('您的專案名稱')) {
-                        throw new Error('請填寫正確的 databaseURL (Realtime Database 網址)');
-                    }
-                    if (!parsed.apiKey || parsed.apiKey.includes('請貼上')) {
-                        throw new Error('請填寫正確的 Firebase apiKey');
-                    }
-                    if (!parsed.vapidKey) {
-                        parsed.vapidKey = USER_PROVIDED_KEY;
-                    }
-                    customFirebaseConfig = parsed;
-                    modal.classList.add('hidden');
-                    await initBackend();
-                    updateQRCodeDisplay();
-                    showToast('🔥 已成功連線至您的 Firebase Realtime Database！', 'success');
-                } catch (e) {
-                    showToast(`❌ 設定格式錯誤：${e.message}`, 'error');
-                }
-            };
-        }
-
-        // ==========================================
-        // 4. 初始化 Firebase Realtime Database 與即時監聽
-        // ==========================================
-        async function initBackend() {
-            try {
-                if (activeRoomRef) off(activeRoomRef);
-                if (activePlayersRef) off(activePlayersRef);
-                for (const existingApp of getApps()) {
-                    await deleteApp(existingApp).catch(() => {});
-                }
-
-                let firebaseConfig = customFirebaseConfig || DEFAULT_FIREBASE_CONFIG;
-
-                if (!firebaseConfig || !firebaseConfig.apiKey) {
-                    throw new Error("尚未設定 Realtime Database，目前為單機展示模式");
-                }
-
-                if (!firebaseConfig.databaseURL && firebaseConfig.projectId) {
-                    firebaseConfig.databaseURL = `https://${firebaseConfig.projectId}-default-rtdb.firebaseio.com`;
-                }
-
-                app = initializeApp(firebaseConfig);
-                rtdb = getDatabase(app);
-                auth = getAuth(app);
-
-                try {
-                    await signInAnonymously(auth);
-                    currentUser = auth.currentUser;
-                } catch (authErr) {
-                    console.warn("匿名登入提示 (將使用訪客 ID 連線 Realtime DB):", authErr.message);
-                }
-                myProfile.id = currentUser ? currentUser.uid : ('player_' + Math.random().toString(36).substring(2, 9));
-                isOfflineDemoMode = false;
-
-                updateConnectionStatus(true, `Realtime DB 已連線: ${firebaseConfig.projectId} (房號: ${roomId})`);
-                setupRealtimeDBListeners();
-            } catch (err) {
-                console.warn("Realtime DB 初始化降級:", err);
-                isOfflineDemoMode = true;
-                myProfile.id = 'local_' + Math.random().toString(36).substring(2, 8);
-                updateConnectionStatus(false, `單機展示模式`);
-                renderAll();
-            }
-        }
-
-        // 監聽 Realtime Database 房間狀態與所有參賽者節點
-        function setupRealtimeDBListeners() {
-            if (isOfflineDemoMode || !rtdb) return;
-
-            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
-            activeRoomRef = ref(rtdb, `${basePath}/state`);
-            activePlayersRef = ref(rtdb, `${basePath}/players`);
-
-            // 1. 即時監聽遊戲狀態 (waiting / playing / finished)
-            onValue(activeRoomRef, (snapshot) => {
-                if (snapshot.exists()) {
-                    const data = snapshot.val();
-                    const prevStatus = gameState.status;
-                    gameState = {
-                        status: data.status || 'waiting',
-                        endTime: data.endTime || 0,
-                        duration: data.duration || GAME_DURATION
-                    };
-
-                    if (prevStatus !== 'playing' && gameState.status === 'playing') {
-                        playSound('start');
-                        if (currentRole === 'player') {
-                            myProfile.score = 0;
-                            showToast('🔥 比賽開始！快用力搖晃手機！', 'success');
-                        }
-                    } else if (prevStatus === 'playing' && gameState.status === 'finished') {
-                        playSound('finish');
-                        if (currentRole === 'host') {
-                            showWinnerModal();
-                        }
-                    }
-                    renderAll();
-                } else if (currentRole === 'host') {
-                    set(activeRoomRef, gameState).catch(console.error);
-                }
-            }, (error) => {
-                console.error("Realtime DB 房間監聽錯誤:", error);
-                updateConnectionStatus(false, `DB 權限或連線異常`);
-            });
-
-            // 2. 即時監聽所有玩家列表與分數 (毫秒級同步)
-            onValue(activePlayersRef, (snapshot) => {
-                playersMap = snapshot.exists() ? snapshot.val() : {};
-
-                if (myProfile.joined && playersMap[myProfile.id]) {
-                    if (gameState.status === 'waiting' && playersMap[myProfile.id].score === 0) {
-                        myProfile.score = 0;
-                    }
-                }
-                renderAll();
-            }, (error) => {
-                console.error("Realtime DB 玩家監聽錯誤:", error);
-            });
-        }
-
-        // ==========================================
-        // 5. 投影布幕端 (Host) 邏輯與渲染
-        // ==========================================
-        function getValidBaseUrl() {
-            const href = window.location.href;
-            const isSandbox = !href.startsWith('http') || 
-                              href.startsWith('blob:') || 
-                              window.location.origin === 'null';
-                              
-            const badge = document.getElementById('url-env-badge');
-            const hint = document.getElementById('sandbox-url-hint');
-            
-            if (isSandbox) {
-                if (badge) {
-                    badge.textContent = '預覽模式 (請貼上正式網址)';
-                    badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300';
-                }
-                if (hint) hint.classList.remove('hidden');
-                return '';
+        function playCountdownBeep(isGo = false) {
+            if (isGo) {
+                playTone(880, 'square', 0.35, 0.22);
             } else {
-                if (badge) {
-                    badge.textContent = '正式連線網址';
-                    badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300';
-                }
-                if (hint) hint.classList.add('hidden');
-                return `${window.location.origin}${window.location.pathname}`;
+                playTone(440, 'sine', 0.18, 0.18);
+            }
+        }
+
+        function playVictoryFanfare() {
+            const notes = [523.25, 659.25, 783.99, 1046.50];
+            notes.forEach((n, idx) => {
+                setTimeout(() => playTone(n, 'triangle', 0.3, 0.2), idx * 140);
+            });
+        }
+
+        // ==========================================
+        // 3. Toast 訊息提示
+        // ==========================================
+        function showToast(msg, type = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            const el = document.createElement('div');
+            const colors = {
+                info: 'bg-slate-800 border-indigo-500 text-white',
+                success: 'bg-emerald-900/95 border-emerald-400 text-emerald-100',
+                warning: 'bg-amber-900/95 border-amber-400 text-amber-100'
+            };
+            el.className = `px-4 py-3 rounded-2xl border shadow-2xl text-sm font-bold text-center transition-all duration-300 ${colors[type] || colors.info}`;
+            el.textContent = msg;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transform = 'translateY(-10px)';
+                setTimeout(() => el.remove(), 300);
+            }, 2800);
+        }
+
+        // ==========================================
+        // 4. QR Code 生成與網址智慧解析
+        // ==========================================
+        function getDefaultBaseUrl() {
+            const href = window.location.href;
+            const protocol = window.location.protocol;
+            const host = window.location.host;
+            const isInvalidPreview =
+                !href.startsWith('http') ||
+                protocol === 'blob:' ||
+                protocol === 'file:' ||
+                href.includes('about:srcdoc') ||
+                !host;
+
+            if (isInvalidPreview) {
+                return '';
+            }
+            return href.split('?')[0];
+        }
+
+        function buildJoinUrl(customBase = '') {
+            let base = (customBase || '').trim();
+            if (!base) {
+                base = getDefaultBaseUrl();
+            }
+            if (!base) {
+                // 預覽沙盒未填寫正式網址時，產生附帶房號的安全可掃描展示連結
+                return `https://shake-battle.app/join?room=${roomId}&role=player`;
+            }
+            if (!/^https?:\/\//i.test(base)) {
+                base = 'https://' + base;
+            }
+            try {
+                const urlObj = new URL(base);
+                urlObj.searchParams.set('room', roomId);
+                urlObj.searchParams.set('role', 'player');
+                return urlObj.toString();
+            } catch (e) {
+                const cleanBase = base.split('?')[0];
+                return `${cleanBase}?room=${roomId}&role=player`;
             }
         }
 
         function renderQRCode(targetUrl) {
-            const canvas = document.getElementById('qrcode-canvas');
-            const fallbackImg = document.getElementById('qrcode-fallback');
+            const canvas = document.getElementById('qr-canvas');
+            const fallbackImg = document.getElementById('qr-fallback-img');
             if (!canvas) return;
-
-            const safeUrl = (targetUrl && targetUrl.trim().length > 0) 
-                ? targetUrl.trim() 
-                : `ROOM:${roomId}`;
 
             try {
                 if (typeof QRious !== 'undefined') {
                     new QRious({
                         element: canvas,
-                        value: safeUrl,
-                        size: 200,
-                        padding: 8,
+                        value: targetUrl,
+                        size: 240,
                         level: 'M',
                         background: '#ffffff',
                         foreground: '#0f172a'
@@ -739,386 +670,613 @@
                     canvas.classList.remove('hidden');
                     if (fallbackImg) fallbackImg.classList.add('hidden');
                 } else {
-                    throw new Error('QRious 未載入');
+                    throw new Error('QRious not loaded');
                 }
-            } catch (e) {
-                console.warn('QRious 繪製失敗，啟用備援圖片:', e);
-                canvas.classList.add('hidden');
+            } catch (err) {
                 if (fallbackImg) {
-                    fallbackImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(safeUrl)}`;
+                    fallbackImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(targetUrl)}`;
                     fallbackImg.classList.remove('hidden');
+                    canvas.classList.add('hidden');
                 }
             }
         }
 
-        let updateQRCodeDisplay = () => {};
+        function updateQRCodeDisplay() {
+            const inputEl = document.getElementById('custom-base-url');
+            const envBanner = document.getElementById('env-status-banner');
+            const resetBtn = document.getElementById('btn-reset-url');
+            if (!inputEl) return;
 
-        function initHostView() {
-            document.getElementById('display-room-id').textContent = roomId;
-            document.getElementById('btn-add-bots').textContent = '🤖 +6測試機器人';
-            
-            const baseUrlInput = document.getElementById('custom-base-url');
-            const initialBaseUrl = getValidBaseUrl();
-            baseUrlInput.value = initialBaseUrl;
+            const defaultUrl = getDefaultBaseUrl();
+            const customVal = inputEl.value.trim();
+            const finalUrl = buildJoinUrl(customVal);
 
-            const buildJoinUrl = () => {
-                let raw = baseUrlInput.value.trim().split('?')[0];
-                if (!raw) return '';
-                if (!raw.startsWith('http://') && !raw.startsWith('https://')) {
-                    raw = 'https://' + raw;
+            renderQRCode(finalUrl);
+
+            if (customVal) {
+                if (resetBtn) resetBtn.classList.remove('hidden');
+                if (envBanner) {
+                    envBanner.className = 'text-[11px] leading-relaxed rounded-xl p-2.5 bg-indigo-500/15 border border-indigo-500/40 text-indigo-200';
+                    envBanner.textContent = '🔗 已套用自訂正式網址，手機掃描 QR Code 即可直接進入房間！';
                 }
-                let joinUrl = `${raw}?room=${roomId}&role=player`;
-                if (customFirebaseConfig && customFirebaseConfig.projectId !== DEFAULT_FIREBASE_CONFIG.projectId) {
-                    const minimalCfg = {
-                        apiKey: customFirebaseConfig.apiKey,
-                        databaseURL: customFirebaseConfig.databaseURL,
-                        projectId: customFirebaseConfig.projectId,
-                        appId: customFirebaseConfig.appId
+            } else if (!defaultUrl) {
+                if (resetBtn) resetBtn.classList.add('hidden');
+                if (envBanner) {
+                    envBanner.className = 'text-[11px] leading-relaxed rounded-xl p-2.5 bg-amber-500/15 border border-amber-500/40 text-amber-200';
+                    envBanner.textContent = '💡 目前為預覽環境：請將此 HTML 部署至網站（或貼上網址於下方）即可產生現場掃描 QR Code！';
+                }
+            } else {
+                if (resetBtn) resetBtn.classList.add('hidden');
+                if (envBanner) {
+                    envBanner.className = 'text-[11px] leading-relaxed rounded-xl p-2.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-200';
+                    envBanner.textContent = '✅ 已自動鎖定正式網頁網址，手機掃描 QR Code 即可連線加入！';
+                }
+            }
+        }
+
+        // ==========================================
+        // 5. Firebase Realtime Database 初始化與連線
+        // ==========================================
+        function getActiveFirebaseConfig() {
+            const saved = localStorage.getItem('shake_custom_fb_config');
+            if (saved) {
+                try {
+                    const parsed = JSON.parse(saved);
+                    if (parsed && parsed.apiKey && parsed.databaseURL) {
+                        return parsed;
+                    }
+                } catch (e) {}
+            }
+            // 直接使用您原本設定的 game-98d70 Firebase Realtime Database
+            return DEFAULT_FIREBASE_CONFIG;
+        }
+
+        function updateConnectionBadge(status, label) {
+            const dot = document.getElementById('rtdb-dot');
+            const text = document.getElementById('rtdb-status-text');
+            const hostBadge = document.getElementById('host-mode-badge');
+            if (!dot || !text) return;
+
+            if (status === 'rtdb') {
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]';
+                text.textContent = label || 'Realtime DB 已連線';
+                if (hostBadge) {
+                    hostBadge.textContent = '⚡ Realtime DB 毫秒同步中';
+                    hostBadge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+                }
+            } else if (status === 'cloud') {
+                dot.className = 'w-2 h-2 rounded-full bg-sky-400';
+                text.textContent = label || '雲端備援已連線';
+            } else {
+                dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+                text.textContent = label || '本機單機模式';
+            }
+        }
+
+        async function initFirebase() {
+            try {
+                const cfg = getActiveFirebaseConfig();
+                const app = initializeApp(cfg, 'shakeApp_' + Date.now());
+
+                // 優先直接初始化 Realtime Database (不等待 Auth 阻塞)
+                if (cfg.databaseURL) {
+                    rtdb = getDatabase(app);
+                    useRtdb = true;
+                    updateConnectionBadge('rtdb', `Realtime DB 已連線 (${cfg.projectId || 'game-98d70'})`);
+                } else {
+                    db = getFirestore(app);
+                    useCloud = true;
+                    updateConnectionBadge('cloud', 'Firestore 雲端同步');
+                }
+
+                // 背景嘗試匿名登入（若專案有開啟 Auth 則自動取得身分）
+                try {
+                    auth = getAuth(app);
+                    signInAnonymously(auth).then(() => {
+                        currentUser = auth.currentUser;
+                    }).catch(() => {});
+                } catch (authErr) {}
+            } catch (err) {
+                console.warn('Firebase init fallback to local:', err);
+                useRtdb = false;
+                useCloud = false;
+                updateConnectionBadge('local', '本機模擬模式');
+            }
+            subscribeRoomData();
+        }
+
+        // ==========================================
+        // 6. 訂閱房間狀態與六桌玩家即時分數
+        // ==========================================
+        function subscribeRoomData() {
+            // 清理舊監聽器
+            roomListenersUnsub.forEach(unsub => {
+                try { if (typeof unsub === 'function') unsub(); } catch (e) {}
+            });
+            roomListenersUnsub = [];
+
+            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+
+            if (useRtdb && rtdb) {
+                const stateRef = ref(rtdb, `${basePath}/state`);
+                const playersRef = ref(rtdb, `${basePath}/players`);
+
+                const unsubState = onValue(stateRef, (snapshot) => {
+                    const data = snapshot.val() || { status: 'waiting', endTime: 0, duration: selectedDuration };
+                    const prevStatus = gameState.status;
+
+                    gameState = {
+                        status: data.status || 'waiting',
+                        endTime: data.endTime || 0,
+                        duration: data.duration || selectedDuration
                     };
-                    joinUrl += `&cfg=${encodeURIComponent(btoa(JSON.stringify(minimalCfg)))}`;
-                }
-                return joinUrl;
-            };
 
-            updateQRCodeDisplay = () => {
-                renderQRCode(buildJoinUrl());
-            };
+                    if (gameState.status === 'waiting' && data.duration && data.duration !== selectedDuration) {
+                        selectedDuration = data.duration;
+                        updateDurationButtonsUI();
+                    }
 
-            updateQRCodeDisplay();
-            baseUrlInput.addEventListener('input', updateQRCodeDisplay);
+                    if (prevStatus !== 'playing' && gameState.status === 'playing') {
+                        onGameStarted();
+                    } else if (prevStatus === 'playing' && gameState.status === 'finished') {
+                        onGameFinished();
+                    } else if (gameState.status === 'waiting') {
+                        myLocalScore = 0;
+                        lastSyncedScore = 0;
+                    }
 
-            document.getElementById('btn-copy-link').onclick = () => {
-                const currentJoinUrl = buildJoinUrl();
-                if (!currentJoinUrl) {
-                    showToast('⚠️ 請先在上方輸入框貼上您部署後的正式網頁網址！', 'warning');
-                    baseUrlInput.focus();
-                    return;
-                }
-                const tempInput = document.createElement('input');
-                tempInput.value = currentJoinUrl;
-                document.body.appendChild(tempInput);
-                tempInput.select();
-                document.execCommand('copy');
-                document.body.removeChild(tempInput);
-                showToast('📋 已複製正式參賽連結！', 'success');
-            };
+                    renderHostBoard();
+                    renderPlayerGameState();
+                });
 
-            document.getElementById('btn-download-qr').onclick = () => {
-                const canvas = document.getElementById('qrcode-canvas');
-                if (!canvas || canvas.classList.contains('hidden')) {
-                    showToast('⚠️ 目前無法匯出圖片，請直接截圖使用', 'warning');
-                    return;
-                }
-                const link = document.createElement('a');
-                link.download = `搖手機競賽_房號${roomId}_QRCode.png`;
-                link.href = canvas.toDataURL('image/png');
-                link.click();
-                showToast('📥 已下載 QR Code 圖檔！', 'success');
-            };
+                const unsubPlayers = onValue(playersRef, (snapshot) => {
+                    playersMap = snapshot.val() || {};
+                    if (playersMap[myPlayerId] && gameState.status === 'waiting') {
+                        myLocalScore = playersMap[myPlayerId].score || 0;
+                    }
+                    renderHostBoard();
+                    renderPlayerGameState();
+                });
 
-            document.getElementById('btn-start-game').onclick = triggerCountdownAndStart;
-            document.getElementById('btn-reset-game').onclick = resetGame;
-            document.getElementById('btn-add-bots').onclick = addTestBots;
-            document.getElementById('btn-close-winner-modal').onclick = () => {
-                document.getElementById('winner-modal').classList.add('hidden');
-            };
+                roomListenersUnsub.push(unsubState, unsubPlayers);
+            } else if (useCloud && db) {
+                const stateDocRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_room_${roomId}`, 'state');
+                const playersColRef = collection(db, 'artifacts', appId, 'public', 'data', `shake_room_${roomId}_players`);
+
+                const unsubState = onSnapshot(stateDocRef, (snap) => {
+                    const data = snap.exists() ? snap.data() : { status: 'waiting', endTime: 0, duration: selectedDuration };
+                    const prevStatus = gameState.status;
+                    gameState = {
+                        status: data.status || 'waiting',
+                        endTime: data.endTime || 0,
+                        duration: data.duration || selectedDuration
+                    };
+                    if (prevStatus !== 'playing' && gameState.status === 'playing') onGameStarted();
+                    if (prevStatus === 'playing' && gameState.status === 'finished') onGameFinished();
+                    renderHostBoard();
+                    renderPlayerGameState();
+                });
+
+                const unsubPlayers = onSnapshot(playersColRef, (snap) => {
+                    const map = {};
+                    snap.forEach(d => { map[d.id] = d.data(); });
+                    playersMap = map;
+                    renderHostBoard();
+                    renderPlayerGameState();
+                });
+
+                roomListenersUnsub.push(unsubState, unsubPlayers);
+            } else {
+                // 本機單機模式：使用 BroadcastChannel 支援同瀏覽器多分頁即時同步
+                const bc = new BroadcastChannel(`shake_local_${roomId}`);
+                bc.onmessage = (ev) => {
+                    if (ev.data.type === 'state') {
+                        const prevStatus = gameState.status;
+                        gameState = ev.data.payload;
+                        if (prevStatus !== 'playing' && gameState.status === 'playing') onGameStarted();
+                        if (prevStatus === 'playing' && gameState.status === 'finished') onGameFinished();
+                    } else if (ev.data.type === 'players') {
+                        playersMap = ev.data.payload;
+                    }
+                    renderHostBoard();
+                    renderPlayerGameState();
+                };
+                window._localBC = bc;
+                renderHostBoard();
+                renderPlayerGameState();
+            }
+        }
+
+        // ==========================================
+        // 7. 主持人控制邏輯 (切換秒數、3-2-1 倒數、開賽、重置、機器人)
+        // ==========================================
+        function setGameDurationMode(seconds) {
+            if (gameState.status === 'playing') {
+                showToast('⚠️ 比賽進行中無法切換時間，請先重置或等待結束', 'warning');
+                return;
+            }
+            selectedDuration = seconds;
+            gameState.duration = seconds;
+            updateDurationButtonsUI();
+            renderHostBoard();
+            showToast(seconds === 10 ? '⏱️ 已切換為「10秒試玩版本」' : '🔥 已切換為「60秒正式版本」', 'info');
+
+            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+            if (useRtdb && rtdb) {
+                update(ref(rtdb, `${basePath}/state`), { duration: seconds }).catch(() => {});
+            } else if (useCloud && db) {
+                const stateRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_room_${roomId}`, 'state');
+                setDoc(stateRef, { status: gameState.status, endTime: 0, duration: seconds }, { merge: true }).catch(() => {});
+            } else if (window._localBC) {
+                window._localBC.postMessage({ type: 'state', payload: gameState });
+            }
+        }
+
+        function updateDurationButtonsUI() {
+            const btn10 = document.getElementById('btn-mode-10s');
+            const btn60 = document.getElementById('btn-mode-60s');
+            const btnStart = document.getElementById('btn-start-game');
+            if (!btn10 || !btn60 || !btnStart) return;
+
+            if (selectedDuration === 10) {
+                btn10.className = 'px-3 py-1.5 rounded-lg text-xs md:text-sm font-black transition bg-amber-500 text-slate-950 shadow';
+                btn60.className = 'px-3 py-1.5 rounded-lg text-xs md:text-sm font-bold text-slate-400 hover:text-white transition';
+                btnStart.textContent = '🚀 開始 10 秒試玩';
+            } else {
+                btn60.className = 'px-3 py-1.5 rounded-lg text-xs md:text-sm font-black transition bg-rose-500 text-white shadow';
+                btn10.className = 'px-3 py-1.5 rounded-lg text-xs md:text-sm font-bold text-slate-400 hover:text-white transition';
+                btnStart.textContent = '🔥 開始 60 秒正式賽';
+            }
         }
 
         function triggerCountdownAndStart() {
-            const playerCount = Object.keys(playersMap).length;
-            if (playerCount === 0) {
-                showToast('⚠️ 目前還沒有參賽者！請先掃描 QR Code 或點「+6測試機器人」', 'warning');
-                return;
-            }
-
+            if (gameState.status === 'playing') return;
             const overlay = document.getElementById('countdown-overlay');
             const numEl = document.getElementById('countdown-number');
-            const btnStart = document.getElementById('btn-start-game');
-            btnStart.disabled = true;
-            btnStart.classList.add('opacity-50');
-
-            let count = 3;
-            numEl.textContent = count;
             overlay.classList.remove('hidden');
-            playSound('tick');
 
-            const cdTimer = setInterval(() => {
-                count -= 1;
-                if (count > 0) {
-                    numEl.textContent = count;
-                    numEl.style.transform = 'scale(1.25)';
-                    setTimeout(() => { numEl.style.transform = 'scale(1)'; }, 150);
-                    playSound('tick');
-                } else if (count === 0) {
-                    numEl.textContent = 'GO!';
-                    numEl.style.transform = 'scale(1.35)';
-                    playSound('start');
+            let step = 3;
+            const runStep = () => {
+                numEl.classList.remove('animate-pop-in');
+                void numEl.offsetWidth; // 觸發重繪重啟動畫
+                numEl.classList.add('animate-pop-in');
+
+                if (step > 0) {
+                    numEl.textContent = step;
+                    playCountdownBeep(false);
+                    step--;
+                    setTimeout(runStep, 850);
                 } else {
-                    clearInterval(cdTimer);
-                    overlay.classList.add('hidden');
-                    btnStart.disabled = false;
-                    btnStart.classList.remove('opacity-50');
-                    startGame();
+                    numEl.textContent = 'GO!';
+                    playCountdownBeep(true);
+                    setTimeout(() => {
+                        overlay.classList.add('hidden');
+                        startGame();
+                    }, 600);
                 }
-            }, 850);
+            };
+            runStep();
         }
 
         async function startGame() {
-            const endTime = Date.now() + GAME_DURATION * 1000;
+            const endTime = Date.now() + selectedDuration * 1000;
             gameState = {
                 status: 'playing',
                 endTime: endTime,
-                duration: GAME_DURATION
+                duration: selectedDuration
             };
 
-            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
-
-            const scoreUpdates = {};
-            for (const pid of Object.keys(playersMap)) {
+            // 開賽時將所有玩家分數歸零
+            const resetUpdates = {};
+            Object.keys(playersMap).forEach(pid => {
                 playersMap[pid].score = 0;
-                scoreUpdates[`${pid}/score`] = 0;
-            }
+                resetUpdates[`${pid}/score`] = 0;
+            });
+            myLocalScore = 0;
+            lastSyncedScore = 0;
 
-            if (!isOfflineDemoMode && rtdb) {
-                if (Object.keys(scoreUpdates).length > 0) {
-                    await update(ref(rtdb, `${basePath}/players`), scoreUpdates).catch(console.error);
+            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+            if (useRtdb && rtdb) {
+                await set(ref(rtdb, `${basePath}/state`), gameState).catch(() => {});
+                if (Object.keys(resetUpdates).length > 0) {
+                    await update(ref(rtdb, `${basePath}/players`), resetUpdates).catch(() => {});
                 }
-                await set(ref(rtdb, `${basePath}/state`), gameState);
-            } else {
-                renderAll();
+            } else if (useCloud && db) {
+                const stateRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_room_${roomId}`, 'state');
+                await setDoc(stateRef, gameState).catch(() => {});
+            } else if (window._localBC) {
+                window._localBC.postMessage({ type: 'state', payload: gameState });
+                window._localBC.postMessage({ type: 'players', payload: playersMap });
             }
 
-            startHostCountdownLoop();
+            onGameStarted();
+            renderHostBoard();
+            renderPlayerGameState();
         }
 
-        function startHostCountdownLoop() {
+        function onGameStarted() {
             if (hostTimerInterval) clearInterval(hostTimerInterval);
-            if (botInterval) clearInterval(botInterval);
+            let lastWholeSecond = Math.ceil((gameState.endTime - Date.now()) / 1000);
 
-            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
-
-            botInterval = setInterval(() => {
-                if (gameState.status !== 'playing') return;
-                const botScoreUpdates = {};
-                for (const pid of Object.keys(playersMap)) {
-                    const p = playersMap[pid];
-                    if (p.isBot) {
-                        const inc = Math.floor(Math.random() * 3) + 1;
-                        p.score = (p.score || 0) + inc;
-                        botScoreUpdates[`${pid}/score`] = p.score;
-                    }
-                }
-                if (!isOfflineDemoMode && rtdb && Object.keys(botScoreUpdates).length > 0) {
-                    update(ref(rtdb, `${basePath}/players`), botScoreUpdates).catch(() => {});
-                } else if (isOfflineDemoMode) {
-                    renderAll();
-                }
-            }, 350);
-
-            let lastWholeSecond = GAME_DURATION;
             hostTimerInterval = setInterval(async () => {
                 const remainingMs = Math.max(0, gameState.endTime - Date.now());
-                const remainingSec = (remainingMs / 1000).toFixed(1);
-                
+                const secFloat = remainingMs / 1000;
                 const timerEl = document.getElementById('host-timer');
-                const timerBox = document.getElementById('timer-box');
-                timerEl.textContent = remainingSec;
-
-                const currentWhole = Math.ceil(remainingMs / 1000);
-                if (currentWhole <= 5 && currentWhole > 0) {
-                    timerEl.classList.add('text-rose-500');
-                    timerBox.classList.add('border-rose-500');
-                    if (currentWhole !== lastWholeSecond) {
-                        playSound('tick');
-                        lastWholeSecond = currentWhole;
+                if (timerEl) {
+                    timerEl.textContent = secFloat.toFixed(1);
+                    if (secFloat <= 5 && secFloat > 0) {
+                        timerEl.classList.add('text-rose-500', 'animate-pulse');
+                    } else {
+                        timerEl.classList.remove('text-rose-500', 'animate-pulse');
                     }
-                } else {
-                    timerEl.classList.remove('text-rose-500');
-                    timerBox.classList.remove('border-rose-500');
+                }
+
+                // 最後 5 秒提示音
+                const currentWhole = Math.ceil(secFloat);
+                if (currentWhole <= 5 && currentWhole > 0 && currentWhole < lastWholeSecond) {
+                    playTone(660, 'sine', 0.1, 0.12);
+                }
+                lastWholeSecond = currentWhole;
+
+                // 單機模擬機器人自動搖晃
+                if (gameState.status === 'playing') {
+                    let botChanged = false;
+                    Object.keys(playersMap).forEach(pid => {
+                        if (playersMap[pid].isBot) {
+                            playersMap[pid].score = (playersMap[pid].score || 0) + Math.floor(Math.random() * 4);
+                            botChanged = true;
+                        }
+                    });
+                    if (botChanged) {
+                        if (useRtdb && rtdb) {
+                            const botUpdates = {};
+                            Object.keys(playersMap).forEach(pid => {
+                                if (playersMap[pid].isBot) botUpdates[`${pid}/score`] = playersMap[pid].score;
+                            });
+                            update(ref(rtdb, `artifacts/${appId}/public/data/shake_rtdb_${roomId}/players`), botUpdates).catch(() => {});
+                        }
+                        renderHostBoard();
+                    }
                 }
 
                 if (remainingMs <= 0) {
                     clearInterval(hostTimerInterval);
-                    clearInterval(botInterval);
-                    gameState.status = 'finished';
-                    
-                    if (!isOfflineDemoMode && rtdb) {
-                        await set(ref(rtdb, `${basePath}/state`), gameState);
-                    } else {
-                        playSound('finish');
-                        renderAll();
-                        showWinnerModal();
+                    if (currentRole === 'host' && gameState.status === 'playing') {
+                        await finishGame();
                     }
                 }
             }, 100);
         }
 
+        async function finishGame() {
+            gameState.status = 'finished';
+            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+            if (useRtdb && rtdb) {
+                await update(ref(rtdb, `${basePath}/state`), { status: 'finished' }).catch(() => {});
+            } else if (useCloud && db) {
+                const stateRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_room_${roomId}`, 'state');
+                await updateDoc(stateRef, { status: 'finished' }).catch(() => {});
+            } else if (window._localBC) {
+                window._localBC.postMessage({ type: 'state', payload: gameState });
+            }
+            onGameFinished();
+            renderHostBoard();
+            renderPlayerGameState();
+        }
+
+        function onGameFinished() {
+            if (hostTimerInterval) clearInterval(hostTimerInterval);
+            playVictoryFanfare();
+            if (currentRole === 'host') {
+                showResultModal();
+            }
+        }
+
         async function resetGame() {
             if (hostTimerInterval) clearInterval(hostTimerInterval);
-            if (botInterval) clearInterval(botInterval);
-            document.getElementById('winner-modal').classList.add('hidden');
+            document.getElementById('result-modal').classList.add('hidden');
 
             gameState = {
                 status: 'waiting',
                 endTime: 0,
-                duration: GAME_DURATION
+                duration: selectedDuration
             };
 
-            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
-            const scoreUpdates = {};
-            for (const pid of Object.keys(playersMap)) {
+            const resetUpdates = {};
+            Object.keys(playersMap).forEach(pid => {
                 playersMap[pid].score = 0;
-                scoreUpdates[`${pid}/score`] = 0;
+                resetUpdates[`${pid}/score`] = 0;
+            });
+            myLocalScore = 0;
+            lastSyncedScore = 0;
+
+            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+            if (useRtdb && rtdb) {
+                await set(ref(rtdb, `${basePath}/state`), gameState).catch(() => {});
+                if (Object.keys(resetUpdates).length > 0) {
+                    await update(ref(rtdb, `${basePath}/players`), resetUpdates).catch(() => {});
+                }
+            } else if (useCloud && db) {
+                const stateRef = doc(db, 'artifacts', appId, 'public', 'data', `shake_room_${roomId}`, 'state');
+                await setDoc(stateRef, gameState).catch(() => {});
+            } else if (window._localBC) {
+                window._localBC.postMessage({ type: 'state', payload: gameState });
+                window._localBC.postMessage({ type: 'players', payload: playersMap });
             }
 
-            if (!isOfflineDemoMode && rtdb) {
-                if (Object.keys(scoreUpdates).length > 0) {
-                    await update(ref(rtdb, `${basePath}/players`), scoreUpdates).catch(console.error);
-                }
-                await set(ref(rtdb, `${basePath}/state`), gameState);
-            } else {
-                renderAll();
-            }
-            showToast('🔄 已重置分數，隨時可開始下一局！', 'info');
+            renderHostBoard();
+            renderPlayerGameState();
+            showToast('🔄 已重置房間，QR Code 已重新開放掃描！', 'info');
         }
 
         async function addTestBots() {
-            const botPresets = [
-                { name: '一組小狐', avatar: '🦊', team: 'team1' },
-                { name: '二組阿柴', avatar: '🐶', team: 'team2' },
-                { name: '三組獅子', avatar: '🦁', team: 'team3' },
-                { name: '四組青蛙', avatar: '🐸', team: 'team4' },
-                { name: '五組獨角獸', avatar: '🦄', team: 'team5' },
-                { name: '六組暴龍', avatar: '🦖', team: 'team6' }
-            ];
-
-            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+            const teamKeys = Object.keys(TEAMS);
+            const botNames = ['閃電豹', '搖擺熊', '極速狐', '旋風獅', '火箭兔', '大力猩'];
             const botUpdates = {};
 
-            for (let i = 0; i < botPresets.length; i++) {
-                const botId = `bot_${Date.now()}_${i}`;
-                const botData = {
-                    id: botId,
-                    name: botPresets[i].name,
-                    avatar: botPresets[i].avatar,
-                    team: botPresets[i].team,
+            teamKeys.forEach((tKey, idx) => {
+                const botId = `bot_${tKey}_${Math.floor(Math.random() * 900 + 100)}`;
+                const botObj = {
+                    name: `${botNames[idx]}`,
+                    avatar: AVATARS[(idx * 2) % AVATARS.length],
+                    team: tKey,
                     score: 0,
-                    isBot: true
+                    isBot: true,
+                    updatedAt: Date.now()
                 };
-                playersMap[botId] = botData;
-                botUpdates[botId] = botData;
-            }
+                playersMap[botId] = botObj;
+                botUpdates[botId] = botObj;
+            });
 
-            if (!isOfflineDemoMode && rtdb) {
-                await update(ref(rtdb, `${basePath}/players`), botUpdates).catch(console.error);
+            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+            if (useRtdb && rtdb) {
+                await update(ref(rtdb, `${basePath}/players`), botUpdates).catch(() => {});
+            } else if (window._localBC) {
+                window._localBC.postMessage({ type: 'players', payload: playersMap });
             }
-            renderAll();
-            showToast('🤖 已加入 6 位測試機器人至第一組～第六組！', 'success');
+            renderHostBoard();
+            showToast('🤖 已為第一桌～第六桌各加入 1 位測試機器人！', 'success');
         }
 
-        function calculateTeamStats() {
+        // ==========================================
+        // 8. 投影布幕渲染引擎 (第一桌～第六桌動態長條圖 + 放大桌員)
+        // ==========================================
+        function computeTeamStats() {
             const stats = {};
-            Object.keys(TEAMS).forEach(key => {
-                stats[key] = {
-                    ...TEAMS[key],
+            Object.keys(TEAMS).forEach(tKey => {
+                stats[tKey] = {
+                    ...TEAMS[tKey],
                     totalScore: 0,
                     members: []
                 };
             });
 
-            Object.values(playersMap).forEach(player => {
-                const tKey = stats[player.team] ? player.team : 'team1';
-                stats[tKey].totalScore += (player.score || 0);
-                stats[tKey].members.push(player);
+            Object.entries(playersMap).forEach(([pid, p]) => {
+                const tKey = TEAMS[p.team] ? p.team : 't1';
+                const sc = Number(p.score) || 0;
+                stats[tKey].totalScore += sc;
+                stats[tKey].members.push({ id: pid, ...p, score: sc });
             });
 
+            // 每桌內部依個人分數由高到低排序
             Object.values(stats).forEach(team => {
-                team.members.sort((a, b) => (b.score || 0) - (a.score || 0));
+                team.members.sort((a, b) => b.score - a.score);
             });
 
-            return stats;
+            // 計算六桌即時排名 (依總分)
+            const sortedTeams = Object.values(stats).sort((a, b) => b.totalScore - a.totalScore);
+            const rankMap = {};
+            sortedTeams.forEach((t, idx) => {
+                rankMap[t.id] = t.totalScore > 0 ? idx + 1 : null;
+            });
+
+            const maxScore = Math.max(50, ...sortedTeams.map(t => t.totalScore));
+            return { stats, sortedTeams, rankMap, maxScore };
         }
 
         function renderHostBoard() {
-            const stats = calculateTeamStats();
-            const teamsArray = Object.values(stats);
-            
-            const sortedScores = [...teamsArray].sort((a, b) => b.totalScore - a.totalScore);
-            const rankMap = {};
-            sortedScores.forEach((t, index) => {
-                rankMap[t.id] = t.totalScore > 0 ? index + 1 : null;
-            });
-
-            const maxScore = Math.max(80, ...teamsArray.map(t => t.totalScore));
-            const totalPlayers = Object.keys(playersMap).length;
-            document.getElementById('total-players-count').textContent = totalPlayers;
-
             const btnStart = document.getElementById('btn-start-game');
             const btnReset = document.getElementById('btn-reset-game');
+            const durationSelector = document.getElementById('duration-selector');
             const timerEl = document.getElementById('host-timer');
+            const totalPlayersEl = document.getElementById('host-total-players');
+            const qrPanel = document.getElementById('qr-join-panel');
+            const boardEl = document.getElementById('teams-board');
+            if (!boardEl) return;
 
+            const totalPlayers = Object.keys(playersMap).length;
+            if (totalPlayersEl) totalPlayersEl.textContent = totalPlayers;
+
+            // 控制按鈕與版面顯示狀態切換 (開賽後隱藏 QR Code，計數看板全寬放大)
             if (gameState.status === 'waiting') {
-                btnStart.classList.remove('hidden');
-                btnReset.classList.add('hidden');
-                timerEl.textContent = GAME_DURATION.toFixed(1);
-                timerEl.classList.remove('text-rose-500');
+                if (btnStart) btnStart.classList.remove('hidden');
+                if (btnReset) btnReset.classList.add('hidden');
+                if (durationSelector) durationSelector.classList.remove('hidden');
+                if (timerEl) {
+                    timerEl.textContent = (gameState.duration || selectedDuration).toFixed(1);
+                    timerEl.classList.remove('text-rose-500', 'animate-pulse');
+                }
+                if (qrPanel) qrPanel.classList.remove('hidden');
+                boardEl.classList.remove('lg:col-span-12', 'lg:grid-cols-3');
+                boardEl.classList.add('lg:col-span-8', 'md:grid-cols-2');
             } else if (gameState.status === 'playing') {
-                btnStart.classList.add('hidden');
-                btnReset.classList.remove('hidden');
+                if (btnStart) btnStart.classList.add('hidden');
+                if (btnReset) btnReset.classList.remove('hidden');
+                if (durationSelector) durationSelector.classList.add('hidden');
+                if (qrPanel) qrPanel.classList.add('hidden');
+                boardEl.classList.remove('lg:col-span-8', 'md:grid-cols-2');
+                boardEl.classList.add('lg:col-span-12', 'lg:grid-cols-3');
             } else if (gameState.status === 'finished') {
-                btnStart.classList.add('hidden');
-                btnReset.classList.remove('hidden');
-                timerEl.textContent = "0.0";
+                if (btnStart) btnStart.classList.add('hidden');
+                if (btnReset) btnReset.classList.remove('hidden');
+                if (durationSelector) durationSelector.classList.remove('hidden');
+                if (timerEl) {
+                    timerEl.textContent = '0.0';
+                    timerEl.classList.remove('text-rose-500', 'animate-pulse');
+                }
+                if (qrPanel) qrPanel.classList.add('hidden');
+                boardEl.classList.remove('lg:col-span-8', 'md:grid-cols-2');
+                boardEl.classList.add('lg:col-span-12', 'lg:grid-cols-3');
             }
 
-            const boardEl = document.getElementById('teams-board');
-            const rankBadges = { 1: '👑 第1名', 2: '🥈 第2名', 3: '🥉 第3名' };
-            boardEl.innerHTML = teamsArray.map(team => {
-                const percentage = Math.min(100, Math.round((team.totalScore / maxScore) * 100));
-                const currentRank = rankMap[team.id];
-                const isFirstPlace = currentRank === 1;
-                const rankBadgeHtml = currentRank && rankBadges[currentRank]
-                    ? `<span class="ml-1.5 text-[11px] font-black px-2 py-0.5 rounded-full ${isFirstPlace ? 'bg-amber-400 text-slate-950 animate-pulse' : 'bg-slate-800 text-slate-200'}">${rankBadges[currentRank]}</span>`
-                    : '';
+            const { stats, rankMap, maxScore } = computeTeamStats();
 
+            // 渲染第一桌到第六桌卡片
+            boardEl.innerHTML = Object.keys(TEAMS).map(tKey => {
+                const team = stats[tKey];
+                const rank = rankMap[tKey];
+                const pct = Math.min(100, Math.round((team.totalScore / maxScore) * 100));
+
+                let rankBadgeHtml = '';
+                if (rank === 1) {
+                    rankBadgeHtml = `<span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black text-xs shadow">👑 第1名</span>`;
+                } else if (rank === 2) {
+                    rankBadgeHtml = `<span class="px-2.5 py-0.5 rounded-full bg-slate-300 text-slate-900 font-black text-xs">🥈 第2名</span>`;
+                } else if (rank === 3) {
+                    rankBadgeHtml = `<span class="px-2.5 py-0.5 rounded-full bg-amber-700 text-amber-100 font-black text-xs">🥉 第3名</span>`;
+                }
+
+                // 放大顯示每一桌的成員頭像、名稱與個人分數
                 const membersHtml = team.members.length > 0
-                    ? team.members.map(m => `
-                        <div class="inline-flex items-center gap-1 bg-slate-950/80 border border-slate-700/80 px-2 py-0.5 rounded-full text-[11px]">
-                            <span class="text-sm">${m.avatar}</span>
-                            <span class="font-bold text-slate-200">${escapeHtml(m.name)}</span>
-                            <span class="font-mono font-bold ${team.textClass}">${m.score || 0}</span>
+                    ? team.members.map((m, idx) => `
+                        <div class="flex items-center gap-2 bg-slate-950/90 border ${idx === 0 && m.score > 0 ? 'border-amber-400/60 shadow-sm shadow-amber-400/10' : 'border-slate-800'} rounded-2xl px-3 py-1.5">
+                            <span class="text-2xl md:text-3xl leading-none">${m.avatar || '🐶'}</span>
+                            <span class="text-sm md:text-base font-bold text-slate-100 truncate max-w-[96px]">${escapeHtml(m.name || '玩家')}</span>
+                            <span class="text-base md:text-lg font-black ${team.textAccent} tabular-nums ml-0.5">${m.score}</span>
                         </div>
                     `).join('')
-                    : `<span class="text-[11px] text-slate-500 italic">尚無組員加入...</span>`;
+                    : `<span class="text-xs md:text-sm text-slate-500 italic py-2">尚無桌員加入，快掃碼搶佔席次！</span>`;
 
                 return `
-                    <div class="bg-slate-900/90 border-2 ${isFirstPlace ? 'border-amber-400 shadow-amber-500/20' : `${team.borderClass}/60`} rounded-2xl p-3.5 shadow-lg transition-all flex flex-col justify-between">
-                        <div class="flex justify-between items-center mb-1.5">
-                            <div class="flex items-center gap-2">
-                                <span class="text-xl md:text-2xl">${team.icon}</span>
-                                <div>
-                                    <div class="flex items-center">
-                                        <h3 class="text-base md:text-lg font-black ${team.textClass} leading-tight">${team.name}</h3>
-                                        ${rankBadgeHtml}
-                                    </div>
-                                    <span class="text-[11px] text-slate-400">組員：${team.members.length} 人</span>
-                                </div>
+                    <div class="bg-slate-900/95 border-2 ${rank === 1 ? 'border-amber-400/80 shadow-[0_0_25px_rgba(251,191,36,0.18)]' : team.borderClass} rounded-3xl p-4 md:p-5 flex flex-col justify-between transition-all duration-300">
+                        <!-- 桌次標題與總分 -->
+                        <div class="flex items-center justify-between gap-2 mb-2.5">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span class="text-2xl">${team.emoji}</span>
+                                <h3 class="text-xl md:text-2xl font-black text-white">${team.name}</h3>
+                                <span class="text-xs font-bold px-2.5 py-0.5 rounded-full ${team.badgeBg}">
+                                    ${team.members.length} 人
+                                </span>
+                                ${rankBadgeHtml}
                             </div>
                             <div class="text-right">
-                                <span class="text-[10px] text-slate-400 block">總搖晃次數</span>
-                                <span class="text-2xl md:text-3xl font-black font-mono text-white leading-none">${team.totalScore}</span>
+                                <div class="text-[11px] text-slate-400 font-bold">全桌總計數</div>
+                                <div class="text-3xl md:text-4xl font-black ${team.textAccent} tabular-nums leading-none">
+                                    ${team.totalScore}
+                                </div>
                             </div>
                         </div>
 
                         <!-- 動態能量長條圖 -->
-                        <div class="w-full h-5 bg-slate-950 rounded-full overflow-hidden p-0.5 border border-slate-800 mb-2">
-                            <div class="h-full rounded-full bg-gradient-to-r ${team.colorClass} transition-all duration-200 flex items-center justify-end pr-2"
-                                 style="width: ${Math.max(percentage, team.totalScore > 0 ? 6 : 0)}%">
+                        <div class="w-full h-6 bg-slate-950 rounded-full p-1 border border-slate-800 overflow-hidden mb-3">
+                            <div class="bar-fill h-full rounded-full bg-gradient-to-r ${team.barGradient} relative flex items-center justify-end pr-2"
+                                 style="width: ${Math.max(pct, team.totalScore > 0 ? 6 : 0)}%;">
+                                ${pct >= 18 ? `<span class="text-[11px] font-black text-white drop-shadow">${team.totalScore}</span>` : ''}
                             </div>
                         </div>
 
-                        <!-- 組員徽章列表 -->
-                        <div class="flex flex-wrap gap-1 max-h-14 overflow-y-auto no-scrollbar">
+                        <!-- 同桌成員放大展示區 -->
+                        <div class="min-h-[58px] max-h-32 overflow-y-auto flex flex-wrap gap-2 items-center pt-1 border-t border-slate-800/80">
                             ${membersHtml}
                         </div>
                     </div>
@@ -1126,358 +1284,481 @@
             }).join('');
         }
 
-        function showWinnerModal() {
-            const stats = calculateTeamStats();
-            const rankedTeams = Object.values(stats).sort((a, b) => b.totalScore - a.totalScore);
-            const champion = rankedTeams[0];
+        function showResultModal() {
+            const modal = document.getElementById('result-modal');
+            const titleEl = document.getElementById('winner-title');
+            const subEl = document.getElementById('winner-subtitle');
+            const listEl = document.getElementById('podium-list');
+            if (!modal || !listEl) return;
 
-            document.getElementById('winner-subtitle').innerHTML = 
-                `冠軍是 <span class="font-black text-2xl ${champion.textClass}">${champion.icon} ${champion.name}</span>（總計 ${champion.totalScore} 下）！`;
+            const { sortedTeams, maxScore } = computeTeamStats();
+            const champion = sortedTeams[0];
+
+            if (champion && champion.totalScore > 0) {
+                titleEl.textContent = `🏆 冠軍：${champion.name}`;
+                subEl.textContent = `全桌合力搖出 ${champion.totalScore} 次驚人紀錄！`;
+            } else {
+                titleEl.textContent = `🎉 競賽圓滿結束！`;
+                subEl.textContent = `感謝第一桌～第六桌所有夥伴熱情參與！`;
+            }
 
             const medals = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣', '6️⃣'];
-            document.getElementById('final-rankings').innerHTML = rankedTeams.map((team, idx) => {
+            listEl.innerHTML = sortedTeams.map((team, idx) => {
+                const pct = Math.min(100, Math.round((team.totalScore / maxScore) * 100));
                 const mvp = team.members[0];
-                const mvpText = mvp ? `MVP: ${mvp.avatar} ${escapeHtml(mvp.name)} (${mvp.score}下)` : '無組員';
+                const mvpText = mvp && mvp.score > 0 ? `🌟 本桌 MVP：${mvp.avatar} ${escapeHtml(mvp.name)} (${mvp.score}次)` : '尚無得分紀錄';
+
                 return `
-                    <div class="flex items-center justify-between bg-slate-950 border ${idx === 0 ? 'border-amber-400' : 'border-slate-800'} p-2.5 rounded-xl">
-                        <div class="flex items-center gap-2.5">
-                            <span class="text-xl">${medals[idx]}</span>
-                            <div>
-                                <div class="font-black text-sm ${team.textClass}">${team.icon} ${team.name}</div>
-                                <div class="text-[11px] text-slate-400">${mvpText}</div>
+                    <div class="bg-slate-950/90 border ${idx === 0 && team.totalScore > 0 ? 'border-amber-400' : 'border-slate-800'} rounded-2xl p-3.5">
+                        <div class="flex items-center justify-between mb-1.5">
+                            <div class="flex items-center gap-2">
+                                <span class="text-xl">${medals[idx]}</span>
+                                <span class="font-black text-white text-base md:text-lg">${team.name}</span>
+                                <span class="text-xs text-slate-400">(${mvpText})</span>
                             </div>
+                            <span class="text-xl font-black ${team.textAccent} tabular-nums">${team.totalScore} 次</span>
                         </div>
-                        <div class="text-xl font-black font-mono text-white">${team.totalScore} <span class="text-xs text-slate-400 font-normal">下</span></div>
+                        <div class="w-full h-3.5 bg-slate-900 rounded-full overflow-hidden">
+                            <div class="h-full rounded-full bg-gradient-to-r ${team.barGradient}" style="width: ${pct}%;"></div>
+                        </div>
                     </div>
                 `;
             }).join('');
 
-            document.getElementById('winner-modal').classList.remove('hidden');
-
-            if (typeof confetti === 'function') {
-                confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
-            }
+            modal.classList.remove('hidden');
         }
 
         // ==========================================
-        // 6. 手機參賽者端 (Player) 邏輯與搖晃偵測
+        // 9. 手機參賽者端互動與加速度感測器偵測
         // ==========================================
-        function initPlayerView() {
-            const switchHostBtn = document.getElementById('btn-switch-to-host');
-            const openDbConfigBtn = document.getElementById('btn-open-fb-config');
-            if (isLockedPlayerMode) {
-                if (switchHostBtn) switchHostBtn.classList.add('hidden');
-                if (openDbConfigBtn) openDbConfigBtn.classList.add('hidden');
-            } else {
-                if (switchHostBtn) switchHostBtn.classList.remove('hidden');
-                if (openDbConfigBtn) openDbConfigBtn.classList.remove('hidden');
-            }
+        function initPlayerSetupUI() {
+            const avatarContainer = document.getElementById('avatar-selector');
+            const teamContainer = document.getElementById('team-selector');
+            const nameInput = document.getElementById('player-name-input');
+            const roomInput = document.getElementById('input-room-code');
 
-            const roomBadge = document.getElementById('player-room-badge');
-            const roomInput = document.getElementById('player-room-input');
-            if (roomBadge) roomBadge.textContent = `房號: ${roomId}`;
-            if (roomInput) {
-                roomInput.value = roomId;
-                roomInput.addEventListener('change', () => {
-                    const newRoom = roomInput.value.trim().toUpperCase();
-                    if (newRoom && newRoom !== roomId) {
-                        roomId = newRoom;
-                        if (roomBadge) roomBadge.textContent = `房號: ${roomId}`;
-                        setupRealtimeDBListeners();
-                        showToast(`🔄 已切換至房間：${roomId}`, 'info');
-                    }
+            if (roomInput) roomInput.value = roomId;
+            if (nameInput && myProfile.name) nameInput.value = myProfile.name;
+
+            if (avatarContainer) {
+                avatarContainer.innerHTML = AVATARS.map(av => `
+                    <button type="button" data-avatar="${av}"
+                        class="avatar-btn aspect-square rounded-2xl text-2xl flex items-center justify-center border-2 transition transform active:scale-90 ${myProfile.avatar === av ? 'bg-indigo-600/30 border-indigo-400 scale-105' : 'bg-slate-950 border-slate-800 hover:border-slate-600'}">
+                        ${av}
+                    </button>
+                `).join('');
+
+                avatarContainer.querySelectorAll('.avatar-btn').forEach(btn => {
+                    btn.onclick = () => {
+                        myProfile.avatar = btn.dataset.avatar;
+                        avatarContainer.querySelectorAll('.avatar-btn').forEach(b => {
+                            b.className = 'avatar-btn aspect-square rounded-2xl text-2xl flex items-center justify-center border-2 transition transform active:scale-90 bg-slate-950 border-slate-800 hover:border-slate-600';
+                        });
+                        btn.className = 'avatar-btn aspect-square rounded-2xl text-2xl flex items-center justify-center border-2 transition transform active:scale-90 bg-indigo-600/30 border-indigo-400 scale-105';
+                    };
                 });
             }
 
-            const avatarContainer = document.getElementById('avatar-selector');
-            avatarContainer.innerHTML = AVATARS.map((av, idx) => `
-                <button type="button" data-avatar="${av}" class="avatar-opt text-2xl p-2 rounded-xl border-2 ${idx === 0 ? 'border-amber-400 bg-slate-800' : 'border-slate-800 bg-slate-950'} hover:bg-slate-800 transition">
-                    ${av}
-                </button>
-            `).join('');
+            if (teamContainer) {
+                teamContainer.innerHTML = Object.values(TEAMS).map(t => `
+                    <button type="button" data-team="${t.id}"
+                        class="team-btn py-3 px-3 rounded-2xl border-2 font-black text-sm flex items-center justify-center gap-2 transition transform active:scale-95 ${myProfile.team === t.id ? t.btnActive : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'}">
+                        <span class="text-lg">${t.emoji}</span>
+                        <span>${t.name}</span>
+                    </button>
+                `).join('');
 
-            avatarContainer.querySelectorAll('.avatar-opt').forEach(btn => {
-                btn.onclick = () => {
-                    myProfile.avatar = btn.dataset.avatar;
-                    avatarContainer.querySelectorAll('.avatar-opt').forEach(b => {
-                        b.classList.remove('border-amber-400', 'bg-slate-800');
-                        b.classList.add('border-slate-800', 'bg-slate-950');
-                    });
-                    btn.classList.remove('border-slate-800', 'bg-slate-950');
-                    btn.classList.add('border-amber-400', 'bg-slate-800');
-                };
-            });
-
-            const teamContainer = document.getElementById('team-selector');
-            teamContainer.innerHTML = Object.values(TEAMS).map((t, idx) => `
-                <button type="button" data-team="${t.id}" class="team-opt p-3 rounded-2xl border-2 text-left transition flex items-center gap-2.5 ${idx === 0 ? `${t.borderClass} ${t.bgClass}` : 'border-slate-800 bg-slate-950'}">
-                    <span class="text-2xl">${t.icon}</span>
-                    <div>
-                        <div class="font-black text-sm ${t.textClass}">${t.name}</div>
-                        <div class="text-[11px] text-slate-400">點擊選擇</div>
-                    </div>
-                </button>
-            `).join('');
-
-            teamContainer.querySelectorAll('.team-opt').forEach(btn => {
-                btn.onclick = () => {
-                    const selectedKey = btn.dataset.team;
-                    myProfile.team = selectedKey;
-                    teamContainer.querySelectorAll('.team-opt').forEach(b => {
-                        const k = b.dataset.team;
-                        b.classList.remove(TEAMS[k].borderClass, TEAMS[k].bgClass);
-                        b.classList.add('border-slate-800', 'bg-slate-950');
-                    });
-                    btn.classList.remove('border-slate-800', 'bg-slate-950');
-                    btn.classList.add(TEAMS[selectedKey].borderClass, TEAMS[selectedKey].bgClass);
-                };
-            });
-
-            document.getElementById('btn-join-game').onclick = async () => {
-                const nameInput = document.getElementById('player-name-input').value.trim();
-                myProfile.name = nameInput || `選手_${Math.floor(100 + Math.random() * 900)}`;
-                myProfile.joined = true;
-
-                checkAndRequestMotionPermission();
-                await syncPlayerToCloud(true);
-
-                document.getElementById('player-setup-card').classList.add('hidden');
-                document.getElementById('player-game-card').classList.remove('hidden');
-                renderPlayerView();
-                showToast(`🎉 歡迎 ${myProfile.name} 加入${TEAMS[myProfile.team].name}！`, 'success');
-            };
-
-            document.getElementById('btn-edit-profile').onclick = () => {
-                document.getElementById('player-game-card').classList.add('hidden');
-                document.getElementById('player-setup-card').classList.remove('hidden');
-            };
-
-            const triggerBtn = document.getElementById('shake-trigger-btn');
-            triggerBtn.addEventListener('pointerdown', (e) => {
-                e.preventDefault();
-                handleShakeIncrement(true);
-            });
-
-            document.getElementById('btn-request-motion').onclick = () => {
-                requestIOSMotionPermission();
-            };
-        }
-
-        function checkAndRequestMotionPermission() {
-            if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
-                document.getElementById('btn-request-motion').classList.remove('hidden');
-            } else {
-                startListeningDeviceMotion();
+                teamContainer.querySelectorAll('.team-btn').forEach(btn => {
+                    btn.onclick = () => {
+                        myProfile.team = btn.dataset.team;
+                        teamContainer.querySelectorAll('.team-btn').forEach(b => {
+                            b.className = 'team-btn py-3 px-3 rounded-2xl border-2 font-black text-sm flex items-center justify-center gap-2 transition transform active:scale-95 bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600';
+                        });
+                        const selectedT = TEAMS[myProfile.team];
+                        btn.className = `team-btn py-3 px-3 rounded-2xl border-2 font-black text-sm flex items-center justify-center gap-2 transition transform active:scale-95 ${selectedT.btnActive}`;
+                    };
+                });
             }
         }
 
-        async function requestIOSMotionPermission() {
-            try {
-                const permission = await DeviceMotionEvent.requestPermission();
-                if (permission === 'granted') {
-                    motionPermissionGranted = true;
-                    document.getElementById('btn-request-motion').classList.add('hidden');
-                    startListeningDeviceMotion();
-                    showToast('✅ 已開啟手機搖晃體感偵測！', 'success');
-                } else {
-                    showToast('⚠️ 未獲得體感權限，您仍可快速點擊圓鈕計分！', 'warning');
-                }
-            } catch (err) {
-                console.error(err);
-            }
-        }
+        async function joinGameAsPlayer() {
+            const nameInput = document.getElementById('player-name-input');
+            const roomInput = document.getElementById('input-room-code');
+            const enteredName = (nameInput ? nameInput.value : '').trim();
+            const enteredRoom = (roomInput ? roomInput.value : '').trim().toUpperCase();
 
-        function startListeningDeviceMotion() {
-            window.addEventListener('devicemotion', (event) => {
-                const acc = event.accelerationIncludingGravity || event.acceleration;
-                if (!acc) return;
-
-                const totalForce = Math.sqrt(
-                    (acc.x || 0) * (acc.x || 0) +
-                    (acc.y || 0) * (acc.y || 0) +
-                    (acc.z || 0) * (acc.z || 0)
-                );
-
-                const SHAKE_THRESHOLD = 23;
-                const now = Date.now();
-                
-                if (totalForce > SHAKE_THRESHOLD && (now - lastShakeTime > 110)) {
-                    lastShakeTime = now;
-                    handleShakeIncrement(false);
-                }
-            });
-        }
-
-        function handleShakeIncrement(isManualClick = false) {
-            if (gameState.status !== 'playing') {
-                if (isManualClick) {
-                    showToast('⏳ 請等待大螢幕主持人按下「開始競賽」後再搖喔！', 'warning');
-                }
+            if (!enteredName) {
+                showToast('⚠️ 請先輸入你的參賽暱稱！', 'warning');
+                if (nameInput) nameInput.focus();
                 return;
             }
 
-            myProfile.score += 1;
-            playSound('shake');
-
-            if (navigator.vibrate) {
-                navigator.vibrate(30);
+            if (enteredRoom && enteredRoom !== roomId) {
+                roomId = enteredRoom;
+                document.getElementById('player-room-badge').textContent = roomId;
+                document.getElementById('display-room-id').textContent = roomId;
+                subscribeRoomData();
             }
 
-            const scoreEl = document.getElementById('my-score-display');
-            const iconEl = document.getElementById('shake-icon');
-            scoreEl.textContent = myProfile.score;
-            scoreEl.style.transform = 'scale(1.25)';
-            iconEl.classList.add('shaking');
-            
-            setTimeout(() => {
-                scoreEl.style.transform = 'scale(1)';
-                iconEl.classList.remove('shaking');
-            }, 120);
+            myProfile.name = enteredName;
+            myProfile.joined = true;
+            localStorage.setItem('shake_player_name', myProfile.name);
+            localStorage.setItem('shake_player_avatar', myProfile.avatar);
+            localStorage.setItem('shake_player_team', myProfile.team);
 
-            playersMap[myProfile.id] = {
-                id: myProfile.id,
+            const playerData = {
                 name: myProfile.name,
                 avatar: myProfile.avatar,
                 team: myProfile.team,
-                score: myProfile.score,
-                isBot: false
+                score: myLocalScore,
+                updatedAt: Date.now()
             };
+            playersMap[myPlayerId] = playerData;
 
-            if (isOfflineDemoMode) {
-                renderAll();
-            } else {
-                throttledSyncToCloud();
+            const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+            if (useRtdb && rtdb) {
+                const pRef = ref(rtdb, `${basePath}/players/${myPlayerId}`);
+                await set(pRef, playerData).catch(() => {});
+                try { onDisconnect(pRef).remove(); } catch (e) {}
+            } else if (useCloud && db) {
+                const pDoc = doc(db, 'artifacts', appId, 'public', 'data', `shake_room_${roomId}_players`, myPlayerId);
+                await setDoc(pDoc, playerData).catch(() => {});
+            } else if (window._localBC) {
+                window._localBC.postMessage({ type: 'players', payload: playersMap });
             }
-        }
 
-        function throttledSyncToCloud() {
-            const now = Date.now();
-            if (now - lastSyncTime >= 150) {
-                lastSyncTime = now;
-                syncPlayerToCloud(false);
-            } else if (!pendingSync) {
-                pendingSync = true;
-                setTimeout(() => {
-                    pendingSync = false;
-                    lastSyncTime = Date.now();
-                    syncPlayerToCloud(false);
-                }, 160);
-            }
-        }
+            // 切換至搖晃遊戲畫面
+            document.getElementById('player-setup-card').classList.add('hidden');
+            document.getElementById('player-play-card').classList.remove('hidden');
 
-        async function syncPlayerToCloud(isFullWrite = false) {
-            if (isOfflineDemoMode || !rtdb || !myProfile.joined) return;
-            const playerRef = ref(rtdb, `artifacts/${appId}/public/data/shake_rtdb_${roomId}/players/${myProfile.id}`);
-            const payload = {
-                id: myProfile.id,
-                name: myProfile.name,
-                avatar: myProfile.avatar,
-                team: myProfile.team,
-                score: myProfile.score,
-                isBot: false
-            };
-            try {
-                if (isFullWrite) {
-                    await set(playerRef, payload);
-                } else {
-                    await update(playerRef, { score: myProfile.score });
-                }
-            } catch (e) {
-                await set(playerRef, payload).catch(() => {});
-            }
-        }
-
-        function renderPlayerView() {
-            if (!myProfile.joined) return;
-
-            const teamInfo = TEAMS[myProfile.team];
+            const teamInfo = TEAMS[myProfile.team] || TEAMS.t1;
             document.getElementById('my-avatar-display').textContent = myProfile.avatar;
             document.getElementById('my-name-display').textContent = myProfile.name;
-            
-            const teamBadge = document.getElementById('my-team-badge');
-            teamBadge.textContent = `${teamInfo.icon} ${teamInfo.name}`;
-            teamBadge.className = `inline-block text-xs font-bold px-2.5 py-0.5 rounded-md mt-1 ${teamInfo.bgClass} ${teamInfo.textClass}`;
+            const badge = document.getElementById('my-team-badge');
+            badge.textContent = teamInfo.name;
+            badge.className = `inline-block text-xs font-bold px-2.5 py-0.5 rounded-full mt-0.5 ${teamInfo.badgeBg}`;
 
-            const playerBadgeCard = document.getElementById('player-badge');
-            playerBadgeCard.className = `bg-slate-900 border-2 ${teamInfo.borderClass} rounded-2xl p-4 flex items-center justify-between shadow-lg`;
+            setupMotionSensor();
+            renderPlayerGameState();
+            showToast(`🎉 已成功加入 ${teamInfo.name}！`, 'success');
+        }
 
-            document.getElementById('my-score-display').textContent = myProfile.score;
+        function renderPlayerGameState() {
+            const statusBanner = document.getElementById('player-status-banner');
+            const myScoreEl = document.getElementById('my-score-display');
+            const teamScoreEl = document.getElementById('my-team-score-display');
+            const tapBtn = document.getElementById('btn-shake-tap');
+            if (!statusBanner || !myScoreEl || !teamScoreEl) return;
 
-            const stats = calculateTeamStats();
-            document.getElementById('my-team-total-score').textContent = stats[myProfile.team].totalScore;
+            myScoreEl.textContent = myLocalScore;
 
-            const banner = document.getElementById('player-status-banner');
-            const triggerBtn = document.getElementById('shake-trigger-btn');
-            const btnText = document.getElementById('shake-btn-text');
+            // 計算同桌目前總分
+            let teamTotal = 0;
+            Object.entries(playersMap).forEach(([pid, p]) => {
+                if (p.team === myProfile.team) {
+                    teamTotal += (pid === myPlayerId) ? Math.max(myLocalScore, Number(p.score) || 0) : (Number(p.score) || 0);
+                }
+            });
+            teamScoreEl.textContent = teamTotal;
+
+            if (playerTimerInterval) clearInterval(playerTimerInterval);
 
             if (gameState.status === 'waiting') {
-                banner.textContent = '⏳ 等待大螢幕主持人開始比賽...';
-                banner.className = 'mb-4 px-5 py-2 rounded-full bg-slate-800 border border-slate-700 text-amber-400 font-bold text-sm';
-                triggerBtn.className = 'w-56 h-56 rounded-full bg-gradient-to-b from-slate-800 to-slate-900 border-4 border-slate-700 shadow-2xl flex flex-col items-center justify-center gap-2 opacity-80';
-                btnText.textContent = '準備好你的雙手！';
+                const dur = gameState.duration || selectedDuration;
+                const modeLabel = dur === 10 ? '⏱️ 10秒試玩版' : '🔥 60秒正式版';
+                statusBanner.textContent = `⏳ 等待主持人開始（${modeLabel}）`;
+                statusBanner.className = 'inline-block px-4 py-1.5 rounded-full bg-slate-800 text-slate-300 text-xs sm:text-sm font-bold';
+                if (tapBtn) tapBtn.classList.remove('animate-pulse-ring');
             } else if (gameState.status === 'playing') {
-                banner.textContent = '🔥 比賽進行中！快用力搖晃手機！';
-                banner.className = 'mb-4 px-5 py-2 rounded-full bg-emerald-500/20 border border-emerald-500 text-emerald-300 font-black text-sm animate-pulse';
-                triggerBtn.className = `w-56 h-56 rounded-full bg-gradient-to-b ${teamInfo.colorClass} border-4 border-white shadow-2xl flex flex-col items-center justify-center gap-2 active:scale-95 transition-all glow-card`;
-                btnText.textContent = '瘋狂搖晃！！';
+                statusBanner.className = 'inline-block px-4 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-sm font-black';
+                if (tapBtn) tapBtn.classList.add('animate-pulse-ring');
+
+                const updatePlayerClock = () => {
+                    const rem = Math.max(0, (gameState.endTime - Date.now()) / 1000);
+                    statusBanner.textContent = `🔥 瘋狂搖晃中！剩餘 ${rem.toFixed(1)} 秒`;
+                    if (rem <= 0) clearInterval(playerTimerInterval);
+                };
+                updatePlayerClock();
+                playerTimerInterval = setInterval(updatePlayerClock, 100);
             } else if (gameState.status === 'finished') {
-                banner.textContent = '🏁 比賽結束！請看大螢幕成績揭曉';
-                banner.className = 'mb-4 px-5 py-2 rounded-full bg-rose-500/20 border border-rose-500 text-rose-300 font-bold text-sm';
-                triggerBtn.className = 'w-56 h-56 rounded-full bg-slate-900 border-4 border-slate-800 flex flex-col items-center justify-center gap-2 opacity-60';
-                btnText.textContent = '時間到！';
+                statusBanner.textContent = '🏁 比賽結束！請看投影布幕最終成績';
+                statusBanner.className = 'inline-block px-4 py-1.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-sm font-black';
+                if (tapBtn) tapBtn.classList.remove('animate-pulse-ring');
             }
         }
 
+        function registerShakeIncrement() {
+            if (!myProfile.joined) return;
+            if (gameState.status !== 'playing') {
+                showToast('⏳ 比賽尚未開始，請等主持人倒數開始再搖喔！', 'info');
+                return;
+            }
+
+            myLocalScore += 1;
+            playShakeSound();
+            if (navigator.vibrate) {
+                try { navigator.vibrate(25); } catch (e) {}
+            }
+
+            if (playersMap[myPlayerId]) {
+                playersMap[myPlayerId].score = myLocalScore;
+            }
+            renderPlayerGameState();
+            renderHostBoard();
+
+            // 節流同步至 Firebase Realtime Database (每 150ms 批次寫入一次)
+            if (!syncTimer) {
+                syncTimer = setTimeout(async () => {
+                    syncTimer = null;
+                    if (myLocalScore === lastSyncedScore) return;
+                    lastSyncedScore = myLocalScore;
+
+                    const basePath = `artifacts/${appId}/public/data/shake_rtdb_${roomId}`;
+                    if (useRtdb && rtdb) {
+                        update(ref(rtdb, `${basePath}/players/${myPlayerId}`), {
+                            score: myLocalScore,
+                            updatedAt: Date.now()
+                        }).catch(() => {});
+                    } else if (useCloud && db) {
+                        const pDoc = doc(db, 'artifacts', appId, 'public', 'data', `shake_room_${roomId}_players`, myPlayerId);
+                        updateDoc(pDoc, { score: myLocalScore }).catch(() => {});
+                    } else if (window._localBC) {
+                        window._localBC.postMessage({ type: 'players', payload: playersMap });
+                    }
+                }, 150);
+            }
+        }
+
+        // 手機加速度感測器 (支援 iOS 13+ 權限請求與 Android 自動偵測)
+        let motionListenerAttached = false;
+        let lastShakeTime = 0;
+        let lastAcc = { x: 0, y: 0, z: 0 };
+
+        function setupMotionSensor() {
+            const iosBox = document.getElementById('ios-permission-box');
+            const statusText = document.getElementById('sensor-status-text');
+
+            if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+                if (iosBox) iosBox.classList.remove('hidden');
+                if (statusText) {
+                    statusText.textContent = '等待點擊開啟權限';
+                    statusText.className = 'text-amber-400 font-bold';
+                }
+            } else {
+                attachDeviceMotion();
+            }
+        }
+
+        function attachDeviceMotion() {
+            if (motionListenerAttached) return;
+            motionListenerAttached = true;
+            const statusText = document.getElementById('sensor-status-text');
+            if (statusText) {
+                statusText.textContent = '體感搖晃偵測已啟動 ⚡';
+                statusText.className = 'text-emerald-400 font-bold';
+            }
+
+            window.addEventListener('devicemotion', (event) => {
+                const acc = event.accelerationIncludingGravity || event.acceleration;
+                if (!acc) return;
+                const x = acc.x || 0;
+                const y = acc.y || 0;
+                const z = acc.z || 0;
+
+                const delta = Math.abs(x - lastAcc.x) + Math.abs(y - lastAcc.y) + Math.abs(z - lastAcc.z);
+                lastAcc = { x, y, z };
+
+                const now = Date.now();
+                if (delta > 22 && now - lastShakeTime > 120) {
+                    lastShakeTime = now;
+                    registerShakeIncrement();
+                }
+            });
+        }
+
         // ==========================================
-        // 7. 視角切換與全域渲染控制器
+        // 10. 視角切換與安全工具函式
         // ==========================================
-        function switchRole(role) {
-            if (isLockedPlayerMode && role === 'host') return;
+        function switchRoleView(role) {
+            if (role === 'host' && isLockedPlayerRole) {
+                showToast('🔒 手機掃碼端已鎖定為參賽者視角', 'warning');
+                return;
+            }
             currentRole = role;
-            const hostEl = document.getElementById('host-view');
-            const playerEl = document.getElementById('player-view');
+            const hostView = document.getElementById('host-view');
+            const playerView = document.getElementById('player-view');
 
-            if (role === 'host') {
-                hostEl.classList.remove('hidden');
-                playerEl.classList.add('hidden');
-                const openDbConfigBtn = document.getElementById('btn-open-fb-config');
-                if (openDbConfigBtn) openDbConfigBtn.classList.remove('hidden');
-                initHostView();
+            if (role === 'player') {
+                hostView.classList.add('hidden');
+                playerView.classList.remove('hidden');
+                initPlayerSetupUI();
             } else {
-                hostEl.classList.add('hidden');
-                playerEl.classList.remove('hidden');
-                initPlayerView();
-            }
-            renderAll();
-        }
-
-        function renderAll() {
-            if (currentRole === 'host') {
+                playerView.classList.add('hidden');
+                hostView.classList.remove('hidden');
                 renderHostBoard();
-            } else {
-                renderPlayerView();
             }
         }
 
         function escapeHtml(str) {
-            const div = document.createElement('div');
-            div.textContent = str;
-            return div.innerHTML;
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
         }
 
-        // 綁定視角切換按鈕
-        document.getElementById('btn-switch-to-player').onclick = () => switchRole('player');
-        document.getElementById('btn-switch-to-host').onclick = () => {
-            if (isLockedPlayerMode) return;
-            switchRole('host');
-        };
+        // ==========================================
+        // 11. 初始化所有 UI 與事件綁定
+        // ==========================================
+        function initUI() {
+            document.getElementById('display-room-id').textContent = roomId;
+            document.getElementById('player-room-badge').textContent = roomId;
 
-        // 啟動應用程式
-        window.addEventListener('DOMContentLoaded', () => {
-            initFirebaseConfigModal();
-            switchRole(currentRole);
-            initBackend();
-        });
+            // 若透過 QR Code 進入手機端，隱藏「投影幕」切換鈕與右下角「DB設定」鈕
+            if (isLockedPlayerRole) {
+                const btnToHost = document.getElementById('btn-switch-to-host');
+                const btnOpenFb = document.getElementById('btn-open-fb-modal');
+                if (btnToHost) btnToHost.classList.add('hidden');
+                if (btnOpenFb) btnOpenFb.classList.add('hidden');
+            }
+
+            // 載入儲存的自訂部署網址並渲染 QR Code
+            const savedUrl = localStorage.getItem('shake_custom_base_url') || '';
+            const customUrlInput = document.getElementById('custom-base-url');
+            if (customUrlInput) {
+                customUrlInput.value = savedUrl;
+                customUrlInput.addEventListener('input', () => {
+                    localStorage.setItem('shake_custom_base_url', customUrlInput.value.trim());
+                    updateQRCodeDisplay();
+                });
+            }
+            updateQRCodeDisplay();
+
+            // 恢復預設網址
+            document.getElementById('btn-reset-url').onclick = () => {
+                localStorage.removeItem('shake_custom_base_url');
+                customUrlInput.value = '';
+                updateQRCodeDisplay();
+                showToast('已恢復預設網址', 'info');
+            };
+
+            // 複製參賽網址
+            document.getElementById('btn-copy-url').onclick = () => {
+                const url = buildJoinUrl(customUrlInput.value);
+                const tempInput = document.createElement('input');
+                tempInput.value = url;
+                document.body.appendChild(tempInput);
+                tempInput.select();
+                document.execCommand('copy');
+                document.body.removeChild(tempInput);
+                showToast('📋 已複製參賽連線網址！', 'success');
+            };
+
+            // 下載 QR Code 圖片
+            document.getElementById('btn-download-qr').onclick = () => {
+                const canvas = document.getElementById('qr-canvas');
+                if (!canvas) return;
+                const link = document.createElement('a');
+                link.download = `shake-battle-room-${roomId}.png`;
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+                showToast('📥 已下載 QR Code 圖片！', 'success');
+            };
+
+            // 視角切換
+            document.getElementById('btn-switch-to-player').onclick = () => switchRoleView('player');
+            document.getElementById('btn-switch-to-host').onclick = () => switchRoleView('host');
+
+            // 主持人控制按鈕
+            document.getElementById('btn-add-bots').onclick = addTestBots;
+            document.getElementById('btn-start-game').onclick = triggerCountdownAndStart;
+            document.getElementById('btn-reset-game').onclick = resetGame;
+            document.getElementById('btn-mode-10s').onclick = () => setGameDurationMode(10);
+            document.getElementById('btn-mode-60s').onclick = () => setGameDurationMode(60);
+
+            // 結算彈窗關閉
+            document.getElementById('btn-close-modal').onclick = () => {
+                document.getElementById('result-modal').classList.add('hidden');
+            };
+
+            // 手機參賽端按鈕
+            document.getElementById('btn-join-game').onclick = joinGameAsPlayer;
+            document.getElementById('btn-edit-profile').onclick = () => {
+                document.getElementById('player-play-card').classList.add('hidden');
+                document.getElementById('player-setup-card').classList.remove('hidden');
+            };
+            document.getElementById('btn-shake-tap').onclick = registerShakeIncrement;
+
+            // iOS 體感權限按鈕
+            document.getElementById('btn-request-motion').onclick = async () => {
+                try {
+                    const res = await DeviceMotionEvent.requestPermission();
+                    if (res === 'granted') {
+                        document.getElementById('ios-permission-box').classList.add('hidden');
+                        attachDeviceMotion();
+                        showToast('✅ 已開啟體感搖晃偵測！', 'success');
+                    } else {
+                        showToast('⚠️ 未允許體感權限，仍可點擊螢幕圓鈕計分！', 'warning');
+                    }
+                } catch (e) {
+                    attachDeviceMotion();
+                }
+            };
+
+            // Firebase Realtime Database 設定彈窗事件
+            const fbModal = document.getElementById('firebase-modal');
+            document.getElementById('btn-open-fb-modal').onclick = () => {
+                const active = getActiveFirebaseConfig();
+                document.getElementById('fb-db-url-input').value = active.databaseURL || '';
+                document.getElementById('fb-api-key-input').value = active.apiKey || '';
+                fbModal.classList.remove('hidden');
+            };
+            document.getElementById('btn-close-fb-modal').onclick = () => fbModal.classList.add('hidden');
+
+            document.getElementById('btn-save-fb-config').onclick = () => {
+                const rawText = document.getElementById('fb-config-input').value.trim();
+                let dbUrl = document.getElementById('fb-db-url-input').value.trim();
+                let apiKey = document.getElementById('fb-api-key-input').value.trim();
+                let parsedObj = { ...DEFAULT_FIREBASE_CONFIG };
+
+                if (rawText) {
+                    const apiMatch = rawText.match(/apiKey\s*:\s*["']([^"']+)["']/);
+                    const urlMatch = rawText.match(/databaseURL\s*:\s*["']([^"']+)["']/);
+                    const projMatch = rawText.match(/projectId\s*:\s*["']([^"']+)["']/);
+                    if (apiMatch) apiKey = apiMatch[1];
+                    if (urlMatch) dbUrl = urlMatch[1];
+                    if (projMatch) parsedObj.projectId = projMatch[1];
+                }
+
+                if (!dbUrl || !apiKey) {
+                    showToast('⚠️ 請填寫有效的 Database URL 與 API Key！', 'warning');
+                    return;
+                }
+
+                parsedObj.databaseURL = dbUrl;
+                parsedObj.apiKey = apiKey;
+                localStorage.setItem('shake_custom_fb_config', JSON.stringify(parsedObj));
+                fbModal.classList.add('hidden');
+                showToast('🔄 正在套用新的 Realtime Database 設定...', 'info');
+                initFirebase();
+            };
+
+            document.getElementById('btn-clear-fb-config').onclick = () => {
+                localStorage.removeItem('shake_custom_fb_config');
+                fbModal.classList.add('hidden');
+                showToast('已恢復預設 game-98d70 資料庫設定', 'info');
+                initFirebase();
+            };
+
+            // 初始顯示對應視角並渲染看板
+            updateDurationButtonsUI();
+            switchRoleView(currentRole);
+            renderHostBoard();
+        }
+
+        // 啟動程式
+        initUI();
+        initFirebase();
     </script>
 </body>
 </html>
