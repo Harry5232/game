@@ -997,6 +997,10 @@
             const endTime = Date.now() + selectedDuration * 1000;
             gameState = {
                 status: 'playing',
+                endTime: endTime,
+                duration: selectedDuration
+            };
+
             // 開賽時將所有玩家分數歸零並清除未送出的同步計時器
             if (syncTimer) {
                 clearTimeout(syncTimer);
