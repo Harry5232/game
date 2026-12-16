@@ -847,6 +847,11 @@
                     playersMap = remotePlayers;
                     renderHostBoard();
                     renderPlayerGameState();
+                    // 若最終排行榜彈窗已開啟，同步更新排行榜數字，避免手機最後 1 下補傳造成差 1
+                    const resultModal = document.getElementById('result-modal');
+                    if (gameState.status === 'finished' && resultModal && !resultModal.classList.contains('hidden')) {
+                        showResultModal();
+                    }
                 });
 
                 roomListenersUnsub.push(unsubState, unsubPlayers);
@@ -874,6 +879,10 @@
                     playersMap = map;
                     renderHostBoard();
                     renderPlayerGameState();
+                    const resultModal = document.getElementById('result-modal');
+                    if (gameState.status === 'finished' && resultModal && !resultModal.classList.contains('hidden')) {
+                        showResultModal();
+                    }
                 });
 
                 roomListenersUnsub.push(unsubState, unsubPlayers);
@@ -1504,6 +1513,10 @@
 
         async function flushPlayerScoreToDB(force = false) {
             if (!myProfile.joined) return;
+            if (force && syncTimer) {
+                clearTimeout(syncTimer);
+                syncTimer = null;
+            }
             if (!force && myLocalScore === lastSyncedScore) return;
             lastSyncedScore = myLocalScore;
 
