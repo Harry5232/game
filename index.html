@@ -849,7 +849,10 @@
                 if (remainMs <= 0) {
                     clearInterval(timerInterval);
                     timerInterval = null;
-                    finishGame();
+                    // 只有投影布幕端（主持人）負責統一宣告比賽結束，避免手機時鐘誤差提前停錶
+                    if (!isLockedPlayerRole) {
+                        finishGame();
+                    }
                 }
             }, 80);
         }
@@ -857,6 +860,13 @@
         async function finishGame() {
             if (gameState.status === 'finished') return;
             gameState.status = 'finished';
+
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            }
+            const timerEl = document.getElementById('host-timer');
+            if (timerEl) timerEl.textContent = '0.0';
 
             if (botInterval) {
                 clearInterval(botInterval);
@@ -891,6 +901,9 @@
                 clearInterval(timerInterval);
                 timerInterval = null;
             }
+            const timerEl = document.getElementById('host-timer');
+            if (timerEl) timerEl.textContent = '0.0';
+
             if (hasJoinedRoom) {
                 flushPlayerScoreToDB(true);
             }
