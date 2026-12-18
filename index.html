@@ -427,7 +427,8 @@
         let gameState = {
             status: 'waiting',
             endTime: 0,
-            duration: 10
+            duration: 10,
+            remainSec: 10
         };
         let playersMap = {};
 
@@ -445,6 +446,7 @@
         let timerInterval = null;
         let hostStartPerf = 0; // 使用高精度相對計時，避免系統時鐘誤差導致提早結束
         let activeRoundDurationMs = 10000;
+        let lastBroadcastRemainMs = 0;
         let botInterval = null;
         let botCounter = 0;
         let isCountdownRunning = false;
@@ -690,7 +692,8 @@
                         gameState = {
                             status: val.status || 'waiting',
                             endTime: Number(val.endTime) || 0,
-                            duration: Number(val.duration) || 10
+                            duration: Number(val.duration) || 10,
+                            remainSec: typeof val.remainSec === 'number' ? val.remainSec : (Number(val.duration) || 10)
                         };
                         if (prevStatus !== 'playing' && gameState.status === 'playing') {
                             onGameStarted();
@@ -819,7 +822,8 @@
             gameState = {
                 status: 'playing',
                 endTime: endTime,
-                duration: durationSec
+                duration: durationSec,
+                remainSec: durationSec
             };
 
             if (useRtdb && rtdb) {
@@ -844,6 +848,16 @@
                 playersMap[myPlayerId].score = 0;
             }
 
+            // 手機端（非主持人）不自行啟動倒數計時器，完全依照主持人投影布幕廣播的剩餘秒數為主
+            if (isLockedPlayerRole && !isHostLocalStart) {
+                if (timerInterval) {
+                    clearInterval(timerInterval);
+                    timerInterval = null;
+                }
+                renderPlayerGameState();
+                return;
+            }
+
             // 如果主持人已經啟動本機高精度倒數，收到 Firebase 自己的回音時不要重置計時器
             if (!isHostLocalStart && !isLockedPlayerRole && timerInterval) {
                 return;
@@ -854,19 +868,35 @@
                 activeRoundDurationMs = (Number(gameState.duration) || selectedDuration || 10) * 1000;
                 hostStartPerf = performance.now();
             }
+            lastBroadcastRemainMs = performance.now();
 
             timerInterval = setInterval(() => {
-                // 使用高精度相對時間計算剩餘毫秒，確保從 10.0/60.0 精準倒數到 0.0
-                const elapsedMs = performance.now() - hostStartPerf;
+                // 只有主持人（投影布幕端）使用高精度相對時間倒數並同步給所有手機
+                const nowPerf = performance.now();
+                const elapsedMs = nowPerf - hostStartPerf;
                 const remainMs = Math.max(0, activeRoundDurationMs - elapsedMs);
+                const remainSec = Number((remainMs / 1000).toFixed(1));
+                gameState.remainSec = remainSec;
+
                 const timerEl = document.getElementById('host-timer');
                 if (timerEl) {
-                    timerEl.textContent = (remainMs / 1000).toFixed(1);
+                    timerEl.textContent = remainSec.toFixed(1);
                 }
+
+                // 每 250ms 由投影布幕向資料庫廣播一次當前剩餘秒數，供所有手機即時同步顯示
+                if (!isLockedPlayerRole && (nowPerf - lastBroadcastRemainMs >= 250 || remainMs <= 0)) {
+                    lastBroadcastRemainMs = nowPerf;
+                    const basePath = getRtdbBasePath();
+                    if (useRtdb && rtdb) {
+                        update(ref(rtdb, `${basePath}/state`), { remainSec }).catch(() => {});
+                    } else if (window._localBC) {
+                        window._localBC.postMessage({ type: 'state', payload: gameState });
+                    }
+                }
+
                 if (remainMs <= 0) {
                     clearInterval(timerInterval);
                     timerInterval = null;
-                    // 只有投影布幕端（主持人）負責統一宣告比賽結束，避免手機時鐘誤差提前停錶
                     if (!isLockedPlayerRole) {
                         finishGame();
                     }
@@ -877,6 +907,7 @@
         async function finishGame() {
             if (gameState.status === 'finished') return;
             gameState.status = 'finished';
+            gameState.remainSec = 0;
 
             if (timerInterval) {
                 clearInterval(timerInterval);
@@ -896,7 +927,7 @@
 
             const basePath = getRtdbBasePath();
             if (useRtdb && rtdb) {
-                await update(ref(rtdb, `${basePath}/state`), { status: 'finished' }).catch(() => {});
+                await update(ref(rtdb, `${basePath}/state`), { status: 'finished', remainSec: 0 }).catch(() => {});
             } else if (window._localBC) {
                 window._localBC.postMessage({ type: 'state', payload: gameState });
             }
@@ -1315,8 +1346,9 @@
                         bottomCard.className = 'bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 flex items-center justify-between shadow-lg transition-all duration-300';
                     }
                 } else if (gameState.status === 'playing') {
+                    const secText = (typeof gameState.remainSec === 'number' ? gameState.remainSec : gameState.duration || 10).toFixed(1);
                     banner.className = 'inline-block px-4 py-1.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-sm font-black animate-pulse';
-                    banner.textContent = '🔥 比賽進行中！快用力搖晃手機！';
+                    banner.textContent = `🔥 比賽進行中！剩餘 ${secText} 秒`;
                     circleTeamBox?.classList.remove('hidden');
 
                     const gradIdx = Math.floor(myLocalScore / 3) % ACTIVE_CIRCLE_GRADIENTS.length;
