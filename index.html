@@ -443,6 +443,8 @@
 
         // 計時器與動畫控制
         let timerInterval = null;
+        let hostStartPerf = 0; // 使用高精度相對計時，避免系統時鐘誤差導致提早結束
+        let activeRoundDurationMs = 10000;
         let botInterval = null;
         let botCounter = 0;
         let isCountdownRunning = false;
@@ -810,11 +812,14 @@
             }
 
             isCountdownRunning = false;
-            const endTime = Date.now() + selectedDuration * 1000;
+            const durationSec = Number(selectedDuration) || 10;
+            activeRoundDurationMs = durationSec * 1000;
+            hostStartPerf = performance.now();
+            const endTime = Date.now() + activeRoundDurationMs;
             gameState = {
                 status: 'playing',
                 endTime: endTime,
-                duration: selectedDuration
+                duration: durationSec
             };
 
             if (useRtdb && rtdb) {
@@ -823,12 +828,12 @@
                 window._localBC.postMessage({ type: 'state', payload: gameState });
             }
 
-            onGameStarted();
+            onGameStarted(true);
             renderHostBoard();
             startBotSimulationIfNeeded();
         }
 
-        function onGameStarted() {
+        function onGameStarted(isHostLocalStart = false) {
             if (syncTimer) {
                 clearTimeout(syncTimer);
                 syncTimer = null;
@@ -839,9 +844,21 @@
                 playersMap[myPlayerId].score = 0;
             }
 
+            // 如果主持人已經啟動本機高精度倒數，收到 Firebase 自己的回音時不要重置計時器
+            if (!isHostLocalStart && !isLockedPlayerRole && timerInterval) {
+                return;
+            }
+
             if (timerInterval) clearInterval(timerInterval);
+            if (!isHostLocalStart) {
+                activeRoundDurationMs = (Number(gameState.duration) || selectedDuration || 10) * 1000;
+                hostStartPerf = performance.now();
+            }
+
             timerInterval = setInterval(() => {
-                const remainMs = Math.max(0, gameState.endTime - Date.now());
+                // 使用高精度相對時間計算剩餘毫秒，確保從 10.0/60.0 精準倒數到 0.0
+                const elapsedMs = performance.now() - hostStartPerf;
+                const remainMs = Math.max(0, activeRoundDurationMs - elapsedMs);
                 const timerEl = document.getElementById('host-timer');
                 if (timerEl) {
                     timerEl.textContent = (remainMs / 1000).toFixed(1);
@@ -854,7 +871,7 @@
                         finishGame();
                     }
                 }
-            }, 80);
+            }, 50);
         }
 
         async function finishGame() {
